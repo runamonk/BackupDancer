@@ -1,0 +1,9 @@
+**/bin/
+**/obj/
+.research/
+artifacts/
+.vs/
+*.user
+Brain/
+*.log
+.tmp/
