@@ -10,8 +10,8 @@
   <ItemGroup>
     <InternalsVisibleTo Include="BackupToGoogleDrive.Tests" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
-    <PackageReference Include="Microsoft.Identity.Client" Version="4.93.0" />
-    <PackageReference Include="Microsoft.Identity.Client.Extensions.Msal" Version="4.93.0" />
+    <PackageReference Include="Google.Apis.Drive.v3" Version="1.78.0.4327" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
   </ItemGroup>
 
 </Project>

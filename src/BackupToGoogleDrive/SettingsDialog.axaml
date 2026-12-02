@@ -30,13 +30,13 @@
         </StackPanel>
       </TabItem>
 
-      <TabItem Header="OneDrive">
+      <TabItem x:Name="GoogleTab" Header="Google Drive">
         <StackPanel Spacing="14" MinHeight="420">
-          <TextBlock Text="APP REGISTRATION" FontSize="12" FontWeight="SemiBold" />
-          <TextBox x:Name="ClientIdBox" PlaceholderText="Application (client) ID" FontFamily="Cascadia Mono, Consolas, monospace"
-                   AutomationProperties.Name="Application (client) ID" />
+          <TextBlock Text="OAUTH CLIENT" FontSize="12" FontWeight="SemiBold" />
+          <TextBlock x:Name="ClientText" TextWrapping="Wrap" />
+          <Button Content="Load client file…" Click="LoadClient_Click" />
           <TextBlock TextWrapping="Wrap" Opacity="0.65"
-                     Text="Register the app once at entra.microsoft.com: App registrations → New registration, pick Personal Microsoft accounts only, and add the redirect URI http://localhost as Public client/native (mobile &amp; desktop). Paste its Application (client) ID here. There's no secret." />
+                     Text="Make one in Google Cloud Console: turn on the Google Drive API, then Credentials → Create credentials → OAuth client ID → Desktop app, and download its JSON. Set the OAuth consent screen to In production, or Google signs you out every 7 days." />
 
           <TextBlock Text="ACCOUNT" FontSize="12" FontWeight="SemiBold" Margin="0,10,0,0" />
           <TextBlock x:Name="AccountText" TextWrapping="Wrap" />
@@ -45,8 +45,8 @@
             <Button x:Name="SignOutButton" Content="Sign out" Click="SignOut_Click" />
           </StackPanel>
           <TextBlock TextWrapping="Wrap" Opacity="0.65"
-                     Text="The app can read and change files across your OneDrive, so a folder can go inside folders you already have. It only ever deletes things it uploaded." />
-          <TextBlock x:Name="AccountError" Foreground="{DynamicResource AppErrorBrush}" TextWrapping="Wrap" IsVisible="False" />
+                     Text="This app can only see the files it made. The rest of your Google Drive is off limits to it." />
+          <TextBlock x:Name="GoogleError" Foreground="{DynamicResource AppErrorBrush}" TextWrapping="Wrap" IsVisible="False" />
         </StackPanel>
       </TabItem>
 
@@ -58,7 +58,7 @@
             <NumericUpDown x:Name="DeleteLimit" Width="120" Minimum="0" Maximum="100000" Increment="10" FormatString="0" AutomationProperties.Name="Most files deleted without asking" />
             <TextBlock Text="files at once" VerticalAlignment="Center" Opacity="0.65" />
           </StackPanel>
-          <TextBlock Text="Deleted files go to OneDrive's recycle bin either way. Asking catches accidents, like a drive that isn't plugged in."
+          <TextBlock Text="Deleted files go to Google Drive's trash either way. Asking catches accidents, like a drive that isn't plugged in."
                      TextWrapping="Wrap" Opacity="0.65" Margin="0,-8,0,0" />
 
           <TextBlock Text="FULL CHECK" FontSize="12" FontWeight="SemiBold" Margin="0,10,0,0" />

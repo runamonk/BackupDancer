@@ -30,10 +30,10 @@ internal sealed class FakeDrive : IDriveClient
         return false;
     }
 
-    // Names OneDrive won't take.
+    // Names Google Drive won't take.
     public readonly HashSet<string> Rejected = [];
 
-    // Like OneDrive: names are unique in a folder, so an existing folder is reused.
+    // Like the real client: an existing folder with that name is reused.
     public Task<string> CreateFolderAsync(string name, string? parentId, CancellationToken cancel)
     {
         if (parentId != null) Live(parentId);

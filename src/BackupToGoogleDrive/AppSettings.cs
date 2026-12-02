@@ -5,7 +5,7 @@ namespace BackupToGoogleDrive;
 
 internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = null,
     int? WindowX = null, int? WindowY = null, double? WindowWidth = null, double? WindowHeight = null,
-    FolderPair[]? Folders = null, SyncSettings? Sync = null, bool Paused = false, string? OneDriveClientId = null)
+    FolderPair[]? Folders = null, SyncSettings? Sync = null, bool Paused = false)
 {
     public static string Folder { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BackupToGoogleDrive");
     private static string FilePath => Path.Combine(Folder, "settings.json");
@@ -19,9 +19,9 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
     public void Save() => AtomicFile.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
 }
 
-// Id ties the folder to what's already in OneDrive, so it survives the local path changing.
-// DriveName is a OneDrive path such as Backups/Laptop/my.files. It's only used when the folder is
-// first set up; moving or renaming it in OneDrive afterwards is fine.
+// Id ties the folder to what's already in Google Drive, so it survives the local path changing.
+// DriveName is a Google Drive path such as Backups/Laptop/my.files. It's only used when the folder is
+// first set up; moving or renaming it in Drive afterwards is fine.
 internal sealed record FolderPair(string Id, string LocalPath, string DriveName, bool Enabled = true);
 
 // Null Excludes means the defaults, so new defaults reach people who never changed them.

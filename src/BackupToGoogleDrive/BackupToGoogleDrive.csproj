@@ -6,9 +6,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets/BackupToGoogleDrive.ico</ApplicationIcon>
-    <AssemblyTitle>Backup to OneDrive</AssemblyTitle>
-    <Product>Backup to OneDrive</Product>
-    <Description>Mirrors local folders into OneDrive, one way.</Description>
+    <AssemblyTitle>Backup to Google Drive</AssemblyTitle>
+    <Product>Backup to Google Drive</Product>
+    <Description>Mirrors local folders into Google Drive, one way.</Description>
     <Version>0.0.0-dev</Version>
   </PropertyGroup>
 

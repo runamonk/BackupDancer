@@ -330,7 +330,7 @@ public sealed class MirrorTests : IDisposable
         Assert.Equal(["my.files/good.txt"], _drive.Tree().Keys);
         Assert.Contains(_log, l => l.StartsWith("Skipped bad.txt"));
 
-        // Fixed later (renamed, or OneDrive changed its mind): the next full check sends it.
+        // Fixed later (renamed, or Google Drive changed its mind): the next full check sends it.
         _drive.Rejected.Clear();
         await Full();
         Assert.Equal(2, _drive.Tree().Count);
