@@ -1,0 +1,58 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="BackupToGoogleDrive.MainWindow"
+        Icon="/Assets/BackupToGoogleDrive.ico"
+        Title="Backup to OneDrive" Width="780" Height="640" MinWidth="560" MinHeight="440" WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource AppSurfaceBrush}">
+  <Grid RowDefinitions="Auto,*,36">
+    <Border x:Name="Notice" Background="{DynamicResource AppNoticeBrush}" Padding="16,10" IsVisible="False">
+      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+        <TextBlock x:Name="NoticeText" Foreground="{DynamicResource AppNoticeTextBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+        <Button x:Name="NoticeAction" Grid.Column="1" Classes="action" IsVisible="False" Click="NoticeAction_Click" />
+        <Button Grid.Column="2" Content="Dismiss" Classes="quiet" Foreground="{DynamicResource AppNoticeTextBrush}" Click="Dismiss_Click" />
+      </Grid>
+    </Border>
+
+    <Grid Grid.Row="1" Margin="26,22,26,14" RowDefinitions="Auto,Auto,Auto,*" RowSpacing="14">
+      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
+        <StackPanel Spacing="4">
+          <TextBlock Text="Folders" FontSize="23" FontWeight="SemiBold" />
+          <TextBlock Text="Each folder is copied one way into OneDrive. New files, changes, renames and deletes follow it there."
+                     TextWrapping="Wrap" Opacity="0.65" />
+        </StackPanel>
+        <Button Grid.Column="1" Classes="action primary" Content="Add folder…" VerticalAlignment="Top" Click="AddFolder_Click" />
+      </Grid>
+      <ScrollViewer Grid.Row="1" MaxHeight="320" VerticalScrollBarVisibility="Auto">
+        <StackPanel x:Name="FolderList" Spacing="8" />
+      </ScrollViewer>
+      <Grid Grid.Row="2" ColumnDefinitions="*,Auto" Margin="0,6,0,0">
+        <TextBlock Text="ACTIVITY" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <Button Grid.Column="1" Classes="quiet" Content="Open log file" FontSize="12" Padding="8,3" Click="OpenLog_Click" />
+      </Grid>
+      <Border Grid.Row="3" BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="1" CornerRadius="8">
+        <ListBox x:Name="ActivityList" Background="Transparent" FontSize="12" Padding="4" />
+      </Border>
+    </Grid>
+
+    <Border Grid.Row="2" BorderBrush="{DynamicResource AppLineBrush}" BorderThickness="0,1,0,0" Padding="12,0">
+      <Grid ColumnDefinitions="Auto,*,Auto" VerticalAlignment="Center">
+        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="0,0,6,0">
+          <Button x:Name="AppearanceButton" Classes="quiet" Width="30" Height="30" Padding="5" ToolTip.Tip="Color theme" AutomationProperties.Name="Color theme" Click="Theme_Click">
+            <Path Width="20" Height="20" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5"
+                  Data="M 10,1 C 5,1 1,5 1,10 C 1,15 5,19 10,19 C 12,19 13,18 12,16 C 11,14 12,13 14,13 L 16,13 C 18,13 19,12 19,10 C 19,5 15,1 10,1 Z M 6,6 A 1,1 0 1 0 6,8 A 1,1 0 1 0 6,6 M 10,4 A 1,1 0 1 0 10,6 A 1,1 0 1 0 10,4 M 14,6 A 1,1 0 1 0 14,8 A 1,1 0 1 0 14,6 M 5,11 A 1,1 0 1 0 5,13 A 1,1 0 1 0 5,11" />
+          </Button>
+          <Button x:Name="PauseButton" Classes="quiet" Width="30" Height="30" Padding="5" ToolTip.Tip="Pause syncing" AutomationProperties.Name="Pause syncing" Click="Pause_Click">
+            <Path x:Name="PauseIcon" Width="20" Height="20" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5"
+                  Data="M 7,4 L 7,16 M 13,4 L 13,16" />
+          </Button>
+          <Button x:Name="SettingsButton" Classes="quiet" Width="30" Height="30" Padding="5" ToolTip.Tip="Settings" AutomationProperties.Name="Settings" Click="Settings_Click">
+            <Path Width="20" Height="20" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5"
+                  Data="M 13,10 A 3,3 0 1 0 7,10 A 3,3 0 1 0 13,10 M 16,10 A 6,6 0 1 0 4,10 A 6,6 0 1 0 16,10 M 10,1 L 10,4 M 10,16 L 10,19 M 1,10 L 4,10 M 16,10 L 19,10 M 3.6,3.6 L 5.8,5.8 M 14.2,14.2 L 16.4,16.4 M 3.6,16.4 L 5.8,14.2 M 14.2,5.8 L 16.4,3.6" />
+          </Button>
+        </StackPanel>
+        <TextBlock x:Name="AccountText" Grid.Column="1" FontSize="11" Opacity="0.7" VerticalAlignment="Center" Margin="8,0" TextTrimming="CharacterEllipsis" />
+        <TextBlock x:Name="StatusText" Grid.Column="2" Text="Starting…" FontSize="11" Opacity="0.7" VerticalAlignment="Center" Margin="16,0" />
+      </Grid>
+    </Border>
+  </Grid>
+</Window>

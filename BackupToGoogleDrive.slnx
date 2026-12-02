@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BackupToGoogleDrive.Core/BackupToGoogleDrive.Core.csproj" />
+    <Project Path="src/BackupToGoogleDrive/BackupToGoogleDrive.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BackupToGoogleDrive.Tests/BackupToGoogleDrive.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,90 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="BackupToGoogleDrive.SettingsDialog"
+        Title="Settings" Width="520" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource AppSurfaceBrush}">
+  <Window.Styles>
+    <!-- Fluent's tab headers are sized for page titles. -->
+    <Style Selector="TabItem">
+      <Setter Property="FontSize" Value="14" />
+      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="Padding" Value="10,4" />
+    </Style>
+  </Window.Styles>
+  <StackPanel Margin="26" Spacing="14">
+    <TextBlock Text="Settings" FontSize="23" FontWeight="SemiBold" />
+
+    <!-- Every tab gets the same height, so switching doesn't resize the window. -->
+    <TabControl x:Name="Tabs" Padding="0,12,0,0">
+      <TabItem Header="General">
+        <StackPanel Spacing="14" MinHeight="420">
+          <TextBlock Text="STARTUP" FontSize="12" FontWeight="SemiBold" />
+          <CheckBox x:Name="StartWithWindowsBox" Content="Start when I sign in to Windows" />
+          <TextBlock Text="Starts quietly in the tray, so changes are copied without you opening anything."
+                     TextWrapping="Wrap" Opacity="0.65" Margin="28,-8,0,0" />
+
+          <TextBlock Text="CLOSING" FontSize="12" FontWeight="SemiBold" Margin="0,10,0,0" />
+          <TextBlock Text="Closing the window keeps syncing in the tray. To stop it, right-click the tray icon and choose Quit."
+                     TextWrapping="Wrap" Opacity="0.65" />
+        </StackPanel>
+      </TabItem>
+
+      <TabItem Header="OneDrive">
+        <StackPanel Spacing="14" MinHeight="420">
+          <TextBlock Text="APP REGISTRATION" FontSize="12" FontWeight="SemiBold" />
+          <TextBox x:Name="ClientIdBox" PlaceholderText="Application (client) ID" FontFamily="Cascadia Mono, Consolas, monospace"
+                   AutomationProperties.Name="Application (client) ID" />
+          <TextBlock TextWrapping="Wrap" Opacity="0.65"
+                     Text="Register the app once at entra.microsoft.com: App registrations → New registration, pick Personal Microsoft accounts only, and add the redirect URI http://localhost as Public client/native (mobile &amp; desktop). Paste its Application (client) ID here. There's no secret." />
+
+          <TextBlock Text="ACCOUNT" FontSize="12" FontWeight="SemiBold" Margin="0,10,0,0" />
+          <TextBlock x:Name="AccountText" TextWrapping="Wrap" />
+          <StackPanel Orientation="Horizontal" Spacing="8">
+            <Button x:Name="SignInButton" Content="Sign in…" Click="SignIn_Click" />
+            <Button x:Name="SignOutButton" Content="Sign out" Click="SignOut_Click" />
+          </StackPanel>
+          <TextBlock TextWrapping="Wrap" Opacity="0.65"
+                     Text="The app can read and change files across your OneDrive, so a folder can go inside folders you already have. It only ever deletes things it uploaded." />
+          <TextBlock x:Name="AccountError" Foreground="{DynamicResource AppErrorBrush}" TextWrapping="Wrap" IsVisible="False" />
+        </StackPanel>
+      </TabItem>
+
+      <TabItem x:Name="SyncTab" Header="Sync">
+        <StackPanel Spacing="14" MinHeight="420">
+          <TextBlock Text="DELETES" FontSize="12" FontWeight="SemiBold" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="Ask before deleting more than" VerticalAlignment="Center" />
+            <NumericUpDown x:Name="DeleteLimit" Width="120" Minimum="0" Maximum="100000" Increment="10" FormatString="0" AutomationProperties.Name="Most files deleted without asking" />
+            <TextBlock Text="files at once" VerticalAlignment="Center" Opacity="0.65" />
+          </StackPanel>
+          <TextBlock Text="Deleted files go to OneDrive's recycle bin either way. Asking catches accidents, like a drive that isn't plugged in."
+                     TextWrapping="Wrap" Opacity="0.65" Margin="0,-8,0,0" />
+
+          <TextBlock Text="FULL CHECK" FontSize="12" FontWeight="SemiBold" Margin="0,10,0,0" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="Compare everything every" VerticalAlignment="Center" />
+            <NumericUpDown x:Name="FullScanMinutes" Width="120" Minimum="5" Maximum="1440" Increment="5" FormatString="0" AutomationProperties.Name="Minutes between full checks" />
+            <TextBlock Text="minutes" VerticalAlignment="Center" Opacity="0.65" />
+          </StackPanel>
+          <TextBlock Text="Changes are sent as they happen. This catches anything missed, such as changes made while the app was closed."
+                     TextWrapping="Wrap" Opacity="0.65" Margin="0,-8,0,0" />
+
+          <Grid ColumnDefinitions="*,Auto" Margin="0,10,0,0">
+            <TextBlock Text="SKIP THESE" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <Button Grid.Column="1" Classes="quiet" Content="Restore defaults" FontSize="12" Padding="8,3" Click="RestoreExcludes_Click" />
+          </Grid>
+          <TextBox x:Name="ExcludesBox" AcceptsReturn="True" Height="120" TextWrapping="NoWrap" FontFamily="Cascadia Mono, Consolas, monospace" FontSize="12"
+                   AutomationProperties.Name="Names to skip" />
+          <TextBlock Text="One file or folder name per line; * and ? are wildcards. A skipped folder skips everything in it. The defaults skip Syncthing's own files and its conflict copies."
+                     TextWrapping="Wrap" Opacity="0.65" Margin="0,-8,0,0" />
+        </StackPanel>
+      </TabItem>
+    </TabControl>
+
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Classes="action quiet" Content="Cancel" Click="Cancel_Click" />
+      <Button Classes="action" Content="Save" Background="{DynamicResource AppAccentBrush}" Foreground="{DynamicResource AppAccentTextBrush}" Click="Save_Click" />
+    </StackPanel>
+  </StackPanel>
+</Window>
