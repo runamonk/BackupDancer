@@ -47,7 +47,7 @@ public partial class App : Application
         _tray = new TrayIcon
         {
             Icon = new WindowIcon(icon),
-            ToolTipText = "Backup to OneDrive",
+            ToolTipText = "Backup to Google Drive",
             Menu = new NativeMenu { Items = { open, new NativeMenuItemSeparator(), syncNow, _pauseItem, new NativeMenuItemSeparator(), quit } }
         };
         _tray.Clicked += (_, _) => ShowWindow();
@@ -58,7 +58,7 @@ public partial class App : Application
     {
         if (_tray == null || _window == null) return;
         // Windows cuts tray tooltips off at 127 characters.
-        var text = "Backup to OneDrive\n" + _window.OverallStatus;
+        var text = "Backup to Google Drive\n" + _window.OverallStatus;
         _tray.ToolTipText = text.Length > 127 ? text[..126] + "…" : text;
         _pauseItem!.Header = _window.Paused ? "Resume syncing" : "Pause syncing";
     }

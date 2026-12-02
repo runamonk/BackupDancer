@@ -4,7 +4,7 @@ namespace BackupToGoogleDrive.Core;
 
 // Path is relative to the mirrored folder. Size, ModifiedTicks and Md5 describe the local file as it was uploaded.
 public sealed record SyncEntry(string Path, string DriveId, bool IsDirectory, long Size = 0, long ModifiedTicks = 0, string? Md5 = null);
-// What is already in OneDrive, so the mirror never has to list OneDrive to find out.
+// What is already in Google Drive, so the mirror never has to list Google Drive to find out.
 // Keys are upper-cased paths, so lookups ignore case like Windows does, past ASCII too.
 public sealed class SyncState : IDisposable
 {

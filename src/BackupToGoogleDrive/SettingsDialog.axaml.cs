@@ -1,18 +1,18 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using BackupToGoogleDrive.Core;
 
 namespace BackupToGoogleDrive;
 
 public partial class SettingsDialog : Window
 {
-    internal enum Tab { General, OneDrive, Sync }
-    internal sealed record Result(SyncSettings Sync, bool StartWithWindows, string ClientId);
+    internal enum Tab { General, Google, Sync }
+    internal sealed record Result(SyncSettings Sync, bool StartWithWindows);
 
     private readonly SyncService _sync = null!;
-    private readonly Func<string, Task> _signIn = null!;
-    private readonly Func<Task> _signOut = null!;
+    private readonly Func<Task> _signIn = null!;
     private readonly SyncSettings _original = new();
 
     // Avalonia's runtime XAML loader needs a public parameterless constructor.
@@ -21,22 +21,18 @@ public partial class SettingsDialog : Window
         InitializeComponent();
     }
 
-    // Signing in and out happen straight away; Save covers the rest.
-    internal SettingsDialog(SyncSettings sync, bool startWithWindows, string? clientId, SyncService service,
-        Func<string, Task> signIn, Func<Task> signOut, Tab tab) : this()
+    // Account changes happen straight away; Save only covers the rest.
+    internal SettingsDialog(SyncSettings sync, bool startWithWindows, SyncService service, Func<Task> signIn, Tab tab) : this()
     {
         _sync = service;
         _signIn = signIn;
-        _signOut = signOut;
         _original = sync;
         StartWithWindowsBox.IsChecked = startWithWindows;
-        ClientIdBox.Text = clientId;
         DeleteLimit.Value = sync.DeleteLimit;
         FullScanMinutes.Value = sync.FullScanMinutes;
         ExcludesBox.Text = string.Join(Environment.NewLine, sync.Excludes ?? Excludes.Defaults);
         Tabs.SelectedIndex = (int)tab;
         RefreshAccount();
-        ClientIdBox.TextChanged += (_, _) => RefreshAccount();
         _sync.AccountChanged += RefreshAccount;
         Closed += (_, _) => _sync.AccountChanged -= RefreshAccount;
         AddHandler(KeyDownEvent, (_, e) =>
@@ -47,20 +43,35 @@ public partial class SettingsDialog : Window
         }, RoutingStrategies.Tunnel);
     }
 
-    private string ClientId => ClientIdBox.Text?.Trim() ?? "";
-
     private void RefreshAccount()
     {
-        AccountText.Text = _sync.SignedIn ? $"Signed in as {_sync.AccountEmail}." : "Not signed in.";
-        SignInButton.IsEnabled = ClientId.Length > 0 && !_sync.SignedIn;
+        ClientText.Text = _sync.Account.ClientId is { } id ? "Loaded: " + id : "No client file loaded yet.";
+        AccountText.Text = _sync.SignedIn ? "Signed in" + (_sync.AccountEmail is { } email ? " as " + email : "") + "." : "Not signed in.";
+        SignInButton.IsEnabled = _sync.Account.HasClient && !_sync.SignedIn;
         SignOutButton.IsEnabled = _sync.SignedIn;
-        ClientIdBox.IsEnabled = !_sync.SignedIn;
     }
 
     private void ShowError(string? text)
     {
-        AccountError.Text = text;
-        AccountError.IsVisible = text != null;
+        GoogleError.Text = text;
+        GoogleError.IsVisible = text != null;
+    }
+
+    private async void LoadClient_Click(object? sender, RoutedEventArgs e)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Choose the OAuth client file from Google Cloud Console",
+            FileTypeFilter = [new FilePickerFileType("Google client file") { Patterns = ["*.json"] }]
+        });
+        if (files.FirstOrDefault()?.TryGetLocalPath() is not { } path) return;
+        try
+        {
+            _sync.Account.SetClient(await File.ReadAllTextAsync(path));
+            ShowError(null);
+            _sync.NotifyAccountChanged();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ShowError(error.Message); }
     }
 
     private async void SignIn_Click(object? sender, RoutedEventArgs e)
@@ -69,7 +80,7 @@ public partial class SettingsDialog : Window
         AccountText.Text = "Finish signing in in your browser…";
         try
         {
-            await _signIn(ClientId);
+            await _signIn();
             ShowError(null);
         }
         catch (Exception error) { ShowError("Sign-in didn't finish: " + error.Message); }
@@ -78,7 +89,7 @@ public partial class SettingsDialog : Window
 
     private async void SignOut_Click(object? sender, RoutedEventArgs e)
     {
-        try { await _signOut(); ShowError(null); }
+        try { await _sync.SignOutAsync(); ShowError(null); }
         catch (Exception error) { ShowError(error.Message); }
         RefreshAccount();
     }
@@ -95,7 +106,7 @@ public partial class SettingsDialog : Window
             Excludes = excludes.SequenceEqual(Excludes.Defaults) ? null : excludes,
             DeleteLimit = (int)(DeleteLimit.Value ?? 100),
             FullScanMinutes = (int)(FullScanMinutes.Value ?? 60)
-        }, StartWithWindowsBox.IsChecked == true, ClientId));
+        }, StartWithWindowsBox.IsChecked == true));
     }
 
     private void Cancel_Click(object? sender, RoutedEventArgs e) => Close();

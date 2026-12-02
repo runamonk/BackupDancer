@@ -17,8 +17,8 @@ public sealed record MirrorOptions
     public TimeSpan FullScanEvery { get; init; } = TimeSpan.FromHours(1);
 }
 
-// One-way mirror of a local folder into a OneDrive folder. The watcher only says where to look;
-// every change is decided by comparing the disk with what SyncState says is already in OneDrive.
+// One-way mirror of a local folder into a Google Drive folder. The watcher only says where to look;
+// every change is decided by comparing the disk with what SyncState says is already in Google Drive.
 public sealed class FolderMirror : IDisposable
 {
     private sealed record LocalItem(string Path, bool IsDirectory, long Size, long ModifiedTicks);
@@ -171,7 +171,7 @@ public sealed class FolderMirror : IDisposable
     internal async Task<List<string>> SyncAsync(IReadOnlyCollection<(string From, string To)> renames, IReadOnlyCollection<string>? paths,
         bool deletesApproved, CancellationToken cancel)
     {
-        if (!Directory.Exists(_root)) throw new IOException($"{_root} is missing, so nothing was changed in OneDrive.");
+        if (!Directory.Exists(_root)) throw new IOException($"{_root} is missing, so nothing was changed in Google Drive.");
         await RootIdAsync(paths == null, cancel);
         var scopes = new List<string>(paths ?? []);
         foreach (var (from, to) in renames)
@@ -187,7 +187,7 @@ public sealed class FolderMirror : IDisposable
         var id = _state.RootId(_pair);
         if (id != null && check && !await _drive.ExistsAsync(id, cancel))
         {
-            Log($"{_driveName} was deleted in OneDrive. Uploading everything again.");
+            Log($"{_driveName} was deleted in Google Drive. Uploading everything again.");
             _state.Forget(_pair);
             id = null;
         }
@@ -196,14 +196,14 @@ public sealed class FolderMirror : IDisposable
             // A path such as Backups/Laptop/my.files. Folders that already exist on the way are used as they are.
             foreach (var name in _driveName.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
                 id = await _drive.CreateFolderAsync(name, id, cancel);
-            if (id == null) throw new IOException("The OneDrive folder for this folder has no name.");
+            if (id == null) throw new IOException("The Google Drive folder for this folder has no name.");
             _state.SetRoot(_pair, id);
-            Log($"Using {_driveName} in OneDrive");
+            Log($"Using {_driveName} in Google Drive");
         }
         _rootId = id;
     }
 
-    // A rename the watcher saw: one OneDrive call, even for a whole folder.
+    // A rename the watcher saw: one Drive call, even for a whole folder.
     private async Task<bool> TryRenameAsync(string from, string to, CancellationToken cancel)
     {
         if (_excludes.IsExcluded(to)) return false;
@@ -408,9 +408,9 @@ public sealed class FolderMirror : IDisposable
         }
         catch (DriveItemMissingException)
         {
-            // Its folder was deleted in OneDrive. Forget it so the next pass builds it again.
+            // Its folder was deleted in Google Drive. Forget it so the next pass builds it again.
             ForgetMissing(parent);
-            throw new IOException($"The folder for {path} was deleted in OneDrive. It will be uploaded again.");
+            throw new IOException($"The folder for {path} was deleted in Google Drive. It will be uploaded again.");
         }
     }
 
@@ -460,7 +460,7 @@ public sealed class FolderMirror : IDisposable
             try { children = next.Dir.EnumerateFileSystemInfos("*", options).ToList(); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                if (next.Path == "") throw new IOException($"{_root} can't be read, so nothing was changed in OneDrive. {e.Message}", e);
+                if (next.Path == "") throw new IOException($"{_root} can't be read, so nothing was changed in Google Drive. {e.Message}", e);
                 // Never delete what we couldn't look at.
                 unreadable.Add(next.Path);
                 continue;
@@ -497,9 +497,10 @@ public sealed class FolderMirror : IDisposable
     private static string Parent(string path) => Path.GetDirectoryName(path) ?? "";
     private static bool NameDiffers(string a, string b) => !string.Equals(Path.GetFileName(a), Path.GetFileName(b), StringComparison.Ordinal);
 
-    // Read-only, and refuses files another program is still writing.
+    // Read-only, and refuses files another program is still writing. Others may still rename or
+    // delete it mid-upload (Syncthing does); the next pass sorts that out.
     private FileStream OpenRead(string path) =>
-        new(Path.Combine(_root, path), FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, useAsync: true);
+        new(Path.Combine(_root, path), FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1 << 16, useAsync: true);
 
     private static async Task<string> Md5Async(Stream stream, CancellationToken cancel) =>
         Convert.ToHexStringLower(await MD5.HashDataAsync(stream, cancel));

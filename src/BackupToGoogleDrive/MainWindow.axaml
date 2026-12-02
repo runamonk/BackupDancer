@@ -2,7 +2,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="BackupToGoogleDrive.MainWindow"
         Icon="/Assets/BackupToGoogleDrive.ico"
-        Title="Backup to OneDrive" Width="780" Height="640" MinWidth="560" MinHeight="440" WindowStartupLocation="CenterScreen"
+        Title="Backup to Google Drive" Width="780" Height="640" MinWidth="560" MinHeight="440" WindowStartupLocation="CenterScreen"
         Background="{DynamicResource AppSurfaceBrush}">
   <Grid RowDefinitions="Auto,*,36">
     <Border x:Name="Notice" Background="{DynamicResource AppNoticeBrush}" Padding="16,10" IsVisible="False">
@@ -17,7 +17,7 @@
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
         <StackPanel Spacing="4">
           <TextBlock Text="Folders" FontSize="23" FontWeight="SemiBold" />
-          <TextBlock Text="Each folder is copied one way into OneDrive. New files, changes, renames and deletes follow it there."
+          <TextBlock Text="Each folder is copied one way into Google Drive. New files, changes, renames and deletes follow it there."
                      TextWrapping="Wrap" Opacity="0.65" />
         </StackPanel>
         <Button Grid.Column="1" Classes="action primary" Content="Add folder…" VerticalAlignment="Top" Click="AddFolder_Click" />

@@ -19,9 +19,9 @@ internal sealed class SyncService : IAsyncDisposable
     private readonly Lock _logLock = new();
     private readonly string _logFile = Path.Combine(AppSettings.Folder, "activity.log");
 
-    public OneDriveAccount Account { get; } = new(Path.Combine(AppSettings.Folder, "auth"));
+    public GoogleAccount Account { get; } = new(Path.Combine(AppSettings.Folder, "auth"));
     public string? AccountEmail { get; private set; }
-    public bool SignedIn => AccountEmail != null;
+    public bool SignedIn { get; private set; }
     public List<LogLine> Log { get; } = [];
     public IReadOnlyDictionary<string, FolderMirror> Mirrors => _mirrors;
 
@@ -32,17 +32,19 @@ internal sealed class SyncService : IAsyncDisposable
     public async Task StartAsync(AppSettings settings)
     {
         await StopAsync();
-        var clientId = settings.OneDriveClientId ?? "";
-        try { AccountEmail = await Account.SignedInAsAsync(clientId); }
+        Google.Apis.Auth.OAuth2.UserCredential? credential;
+        try { credential = await Account.LoadAsync(CancellationToken.None); }
         catch (Exception e)
         {
-            Write("", "Could not load the OneDrive sign-in: " + e.Message);
-            AccountEmail = null;
+            Write("", "Could not load the Google sign-in: " + e.Message);
+            credential = null;
         }
+        SignedIn = credential != null;
         AccountChanged?.Invoke();
-        if (AccountEmail == null || settings.Paused) return;
+        if (credential == null || settings.Paused) return;
 
-        var drive = new OneDriveClient(Account.Tokens(clientId));
+        var drive = GoogleDriveClient.Create(credential);
+        _ = RefreshEmailAsync(drive);
         var options = (settings.Sync ?? new()).Options;
         foreach (var pair in settings.Folders ?? [])
         {
@@ -56,6 +58,13 @@ internal sealed class SyncService : IAsyncDisposable
         }
     }
 
+    private async Task RefreshEmailAsync(GoogleDriveClient drive)
+    {
+        try { AccountEmail = await drive.AccountEmailAsync(CancellationToken.None); }
+        catch (Exception e) { Trace.TraceWarning("Could not read the account email: " + e.Message); }
+        Dispatcher.UIThread.Post(() => AccountChanged?.Invoke());
+    }
+
     public async Task StopAsync()
     {
         var stopping = _mirrors.Values.ToList();
@@ -67,21 +76,25 @@ internal sealed class SyncService : IAsyncDisposable
     public async Task SignInAsync(AppSettings settings)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
-        var email = await Account.SignInAsync(settings.OneDriveClientId ?? "", timeout.Token);
-        Write("", "Signed in to OneDrive as " + email);
+        await Account.SignInAsync(timeout.Token);
+        Write("", "Signed in to Google Drive");
         await StartAsync(settings);
     }
 
-    public async Task SignOutAsync(AppSettings settings)
+    public async Task SignOutAsync()
     {
         await StopAsync();
-        await Account.SignOutAsync(settings.OneDriveClientId ?? "");
+        await Account.SignOutAsync(CancellationToken.None);
         AccountEmail = null;
-        Write("", "Signed out of OneDrive");
+        SignedIn = false;
+        Write("", "Signed out of Google Drive");
         AccountChanged?.Invoke();
     }
 
-    // OneDrive keeps the files; this computer just stops tracking them.
+    // For changes made straight on Account, such as loading a client file.
+    public void NotifyAccountChanged() => AccountChanged?.Invoke();
+
+    // Drive keeps the files; this computer just stops tracking them.
     public void Forget(string pairId) => _state.Forget(pairId);
 
     private void Write(string folder, string text)

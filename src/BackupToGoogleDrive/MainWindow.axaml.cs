@@ -127,7 +127,7 @@ public partial class MainWindow : Window
         {
             FolderList.Children.Add(new TextBlock
             {
-                Text = "No folders yet. Add one, such as your Syncthing folder, and everything in it is copied to OneDrive.",
+                Text = "No folders yet. Add one, such as your Syncthing folder, and everything in it is copied to Google Drive.",
                 TextWrapping = TextWrapping.Wrap, Opacity = 0.65, Margin = new Thickness(0, 6)
             });
             RefreshStatus();
@@ -140,7 +140,7 @@ public partial class MainWindow : Window
             ToolTip.SetTip(allow, "More files were deleted at once than Settings allows without asking.");
             allow.Click += async (_, _) => await Run(() => AllowDeletes(pair));
             var sync = new Button { Content = "Sync now", Classes = { "action", "quiet" }, VerticalAlignment = VerticalAlignment.Center };
-            ToolTip.SetTip(sync, "Compare the whole folder with OneDrive now");
+            ToolTip.SetTip(sync, "Compare the whole folder with Google Drive now");
             sync.Click += (_, _) => { if (_sync.Mirrors.TryGetValue(pair.Id, out var mirror)) mirror.SyncNow(); };
             var more = new Button { Content = "⋯", Classes = { "action", "quiet" }, VerticalAlignment = VerticalAlignment.Center };
             Avalonia.Automation.AutomationProperties.SetName(more, "More");
@@ -149,7 +149,7 @@ public partial class MainWindow : Window
             var text = new StackPanel { Spacing = 2, Children =
             {
                 new TextBlock { Text = pair.LocalPath, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
-                new TextBlock { Text = "OneDrive › " + DrivePath(pair), FontSize = 12, Opacity = 0.65, TextTrimming = TextTrimming.CharacterEllipsis },
+                new TextBlock { Text = "Google Drive › " + DrivePath(pair), FontSize = 12, Opacity = 0.65, TextTrimming = TextTrimming.CharacterEllipsis },
                 status
             }};
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Children = { allow, sync, more } };
@@ -196,15 +196,15 @@ public partial class MainWindow : Window
         if (!_sync.Mirrors.TryGetValue(pair.Id, out var mirror)) return;
         var count = mirror.Status.HeldDeletes;
         if (!await Confirm("Allow deletes",
-            $"{count} {(count == 1 ? "file was" : "files were")} deleted from {pair.LocalPath}. Delete {(count == 1 ? "it" : "them")} from OneDrive too? " +
-            "They go to OneDrive's recycle bin, where they can be restored for 30 days.\n\nIf this looks wrong, for example the folder's drive isn't plugged in, choose Cancel. Nothing is deleted until you allow it.",
+            $"{count} {(count == 1 ? "file was" : "files were")} deleted from {pair.LocalPath}. Delete {(count == 1 ? "it" : "them")} from Google Drive too? " +
+            "They go to Google Drive's trash, where they can be restored for 30 days.\n\nIf this looks wrong, for example the folder's drive isn't plugged in, choose Cancel. Nothing is deleted until you allow it.",
             "Allow")) return;
         mirror.ApproveDeletes();
     }
 
     private async void AddFolder_Click(object? sender, RoutedEventArgs e) => await Run(async () =>
     {
-        var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose a folder to copy to OneDrive" });
+        var picked = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Choose a folder to copy to Google Drive" });
         if (picked.FirstOrDefault()?.TryGetLocalPath() is not { } chosen) return;
         var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(chosen));
         var folders = _settings.Folders ?? [];
@@ -216,8 +216,8 @@ public partial class MainWindow : Window
         }
         var defaultName = Path.GetFileName(path) is { Length: > 0 } name ? name : "Backup";
         var typed = await Prompt("Add folder",
-            $"Where {path} goes in OneDrive. Use / for folders inside folders, such as Backups/Laptop/{defaultName}. " +
-            "Folders that don't exist yet are created; ones that do are used as they are.", defaultName, "Add");
+            $"Where {path} goes in Google Drive. Use / for folders inside folders, such as Backups/Laptop/{defaultName}. " +
+            "Folders that don't exist yet are created. Ones this app made before are used as they are; it can't see folders you made yourself.", defaultName, "Add");
         if (typed == null) return;
         var driveName = string.Join("/", typed.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         if (driveName.Length == 0) return;
@@ -229,8 +229,9 @@ public partial class MainWindow : Window
     private async Task RemoveFolder(FolderPair pair)
     {
         if (!await Confirm("Remove folder",
-            $"Stop copying {pair.LocalPath} to OneDrive? Nothing is deleted: what's already in OneDrive › {DrivePath(pair)} stays there. " +
-            "If you add the folder again later, everything is uploaded again over the top.", "Remove")) return;
+            $"Stop copying {pair.LocalPath} to Google Drive? Nothing is deleted: what's already in Google Drive › {DrivePath(pair)} stays there. " +
+            "If you add the folder again later, give it a new place or delete the old copy first. Google Drive allows duplicate names, " +
+            "so everything would be uploaded a second time next to the old files.", "Remove")) return;
         Save(_settings with { Folders = (_settings.Folders ?? []).Where(p => p.Id != pair.Id).ToArray() });
         BuildFolderRows();
         await _sync.StopAsync();
@@ -248,7 +249,7 @@ public partial class MainWindow : Window
             var status = mirror?.Status;
             row.Status.Text = _settings.Paused ? "Paused"
                 : !pair.Enabled ? "This folder is paused"
-                : !_sync.SignedIn ? "Waiting for OneDrive sign-in"
+                : !_sync.SignedIn ? "Waiting for Google sign-in"
                 : status == null ? "Starting…"
                 : status.State == MirrorState.Idle && status.LastSyncUtc is { } last ? $"{status.Text} · checked {last.ToLocalTime():t}"
                 : status.Text;
@@ -267,19 +268,20 @@ public partial class MainWindow : Window
             : "Up to date";
         StatusText.Text = OverallStatus;
 
-        if (states.Any(s => s.State == MirrorState.Error && s.Text == OneDriveAccount.SignInAgain))
-            ShowNotice("Your OneDrive sign-in expired or was revoked. Sign in again to keep syncing.", "Sign in", SignIn, "account");
+        // Google's word for a sign-in that expired or was revoked.
+        if (states.Any(s => s.State == MirrorState.Error && s.Text.Contains("invalid_grant", StringComparison.Ordinal)))
+            ShowNotice("Your Google sign-in expired or was revoked. Sign in again to keep syncing.", "Sign in", SignIn, "account");
         OverallChanged?.Invoke();
     }
 
     private void RefreshAccount()
     {
         // The status on the right already says when nobody is signed in.
-        AccountText.Text = _sync.AccountEmail ?? "";
-        if (string.IsNullOrWhiteSpace(_settings.OneDriveClientId))
-            ShowNotice("To get started, enter your app's client ID and sign in, in Settings.", "Settings", () => OpenSettings(SettingsDialog.Tab.OneDrive), "account");
+        AccountText.Text = !_sync.SignedIn ? "" : _sync.AccountEmail ?? "Signed in";
+        if (!_sync.Account.HasClient)
+            ShowNotice("To get started, load your Google OAuth client file and sign in, in Settings.", "Settings", () => OpenSettings(SettingsDialog.Tab.Google), "account");
         else if (!_sync.SignedIn)
-            ShowNotice("Sign in to OneDrive to start syncing.", "Sign in", SignIn, "account");
+            ShowNotice("Sign in to Google Drive to start syncing.", "Sign in", SignIn, "account");
         else if (_noticeKind == "account")
             Notice.IsVisible = false;
         RefreshStatus();
@@ -291,29 +293,18 @@ public partial class MainWindow : Window
         await _sync.SignInAsync(_settings);
     }
 
-    // From Settings: the client ID is kept first, since signing in needs it.
-    private async Task SignIn(string clientId)
-    {
-        Save(_settings with { OneDriveClientId = clientId });
-        await SignIn();
-    }
-
-    private Task SignOut() => _sync.SignOutAsync(_settings);
-
     private static string DrivePath(FolderPair pair) => pair.DriveName.Replace("/", " › ");
 
     private async void Settings_Click(object? sender, RoutedEventArgs e) => await Run(() => OpenSettings(SettingsDialog.Tab.General));
 
     private async Task OpenSettings(SettingsDialog.Tab tab)
     {
-        var dialog = new SettingsDialog(_settings.Sync ?? new(), StartWithWindows.IsOn, _settings.OneDriveClientId, _sync, SignIn, SignOut, tab);
+        var dialog = new SettingsDialog(_settings.Sync ?? new(), StartWithWindows.IsOn, _sync, SignIn, tab);
         var result = await ShowOwnedDialogAsync<SettingsDialog.Result?>(dialog);
         if (result == null) return;
         if (result.StartWithWindows != StartWithWindows.IsOn) StartWithWindows.Set(result.StartWithWindows);
-        var clientChanged = result.ClientId != (_settings.OneDriveClientId ?? "");
-        if (result.Sync == (_settings.Sync ?? new()) && !clientChanged) return;
-        Save(_settings with { Sync = result.Sync, OneDriveClientId = result.ClientId });
-        if (clientChanged) RefreshAccount();
+        if (result.Sync == (_settings.Sync ?? new())) return;
+        Save(_settings with { Sync = result.Sync });
         await RestartSync();
     }
 
