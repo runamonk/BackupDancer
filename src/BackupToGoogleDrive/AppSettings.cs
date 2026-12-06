@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using BackupToGoogleDrive.Core;
 
 namespace BackupToGoogleDrive;
@@ -19,10 +20,16 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
     public void Save() => AtomicFile.WriteAllText(FilePath, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
 }
 
-// Id ties the folder to what's already in Google Drive, so it survives the local path changing.
-// DriveName is a Google Drive path such as Backups/Laptop/my.files. It's only used when the folder is
-// first set up; moving or renaming it in Drive afterwards is fine.
-internal sealed record FolderPair(string Id, string LocalPath, string DriveName, bool Enabled = true);
+// Id ties the folder to what's already uploaded, so it survives the local path changing.
+// DriveName is a path in the drive such as Backups/Laptop/my.files. It's only used when the folder is
+// first set up; moving or renaming it in Google Drive afterwards is fine. Not in Koofr, which finds
+// things by path: there a renamed folder looks deleted and everything is uploaded again.
+// Skipped holds the subfolders unchecked in the tree, relative to LocalPath.
+internal sealed record FolderPair(string Id, string LocalPath, string DriveName, bool Enabled = true, string[]? Skipped = null,
+    Destination To = Destination.GoogleDrive);
+
+[JsonConverter(typeof(JsonStringEnumConverter<Destination>))]
+internal enum Destination { GoogleDrive, Koofr }
 
 // Null Excludes means the defaults, so new defaults reach people who never changed them.
 internal sealed record SyncSettings(string[]? Excludes = null, int DeleteLimit = 100, int FullScanMinutes = 60)

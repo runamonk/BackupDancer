@@ -85,8 +85,8 @@ public sealed class GoogleAccount(string folder)
 
     // Entropy keeps other apps using DPAPI from reading these by accident.
     private static readonly byte[] Entropy = Encoding.UTF8.GetBytes("BackupToGoogleDrive");
-    private static byte[] Protect(byte[] data) => ProtectedData.Protect(data, Entropy, DataProtectionScope.CurrentUser);
-    private static byte[] Unprotect(byte[] data) => ProtectedData.Unprotect(data, Entropy, DataProtectionScope.CurrentUser);
+    internal static byte[] Protect(byte[] data) => ProtectedData.Protect(data, Entropy, DataProtectionScope.CurrentUser);
+    internal static byte[] Unprotect(byte[] data) => ProtectedData.Unprotect(data, Entropy, DataProtectionScope.CurrentUser);
 
     // Google's FileDataStore, but encrypted.
     private sealed class ProtectedDataStore(string folder) : IDataStore

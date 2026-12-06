@@ -2,7 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
-using Avalonia.Platform;
+using Avalonia.Threading;
 
 namespace BackupToGoogleDrive;
 
@@ -12,6 +12,12 @@ public partial class App : Application
     private MainWindow? _window;
     private TrayIcon? _tray;
     private NativeMenuItem? _pauseItem;
+    private NativeMenuItem? _syncItem;
+    private TrayIcons? _icons;
+    private readonly DispatcherTimer _spin = new() { Interval = TimeSpan.FromMilliseconds(125) };
+    private int _frame;
+    private TrayMood _mood;
+    private DateTime _doneUntilUtc;
 
     public override void Initialize()
     {
@@ -26,7 +32,8 @@ public partial class App : Application
             _window = new MainWindow(_sync);
             _window.OverallChanged += UpdateTray;
             BuildTray();
-            if (!Program.StartInTray) _window.Show();
+            // Lives in the tray; opening it again (or clicking the icon) shows the window.
+            if (!Program.StartInTray && _window.NeedsSetup) _window.Show();
             _ = _window.StartAsync();
         }
         base.OnFrameworkInitializationCompleted();
@@ -36,22 +43,34 @@ public partial class App : Application
     {
         var open = new NativeMenuItem("Open");
         open.Click += (_, _) => ShowWindow();
-        var syncNow = new NativeMenuItem("Sync now");
-        syncNow.Click += (_, _) => _window?.SyncNow();
+        var settings = new NativeMenuItem("Settings…");
+        settings.Click += async (_, _) => { if (_window != null) await _window.OpenSettingsAsync(); };
+        _syncItem = new NativeMenuItem("Sync now");
+        _syncItem.Click += (_, _) => _window?.SyncNow();
         _pauseItem = new NativeMenuItem("Pause syncing");
         _pauseItem.Click += async (_, _) => { if (_window != null) await _window.TogglePauseAsync(); };
         var quit = new NativeMenuItem("Quit");
         quit.Click += async (_, _) => await QuitAsync();
 
-        using var icon = AssetLoader.Open(new Uri("avares://BackupToGoogleDrive/Assets/BackupToGoogleDrive.ico"));
+        _icons = new TrayIcons();
         _tray = new TrayIcon
         {
-            Icon = new WindowIcon(icon),
+            Icon = _icons.Get(TrayMood.Idle),
             ToolTipText = "Backup to Google Drive",
-            Menu = new NativeMenu { Items = { open, new NativeMenuItemSeparator(), syncNow, _pauseItem, new NativeMenuItemSeparator(), quit } }
+            Menu = new NativeMenu { Items = { open, settings, new NativeMenuItemSeparator(), _syncItem, _pauseItem, new NativeMenuItemSeparator(), quit } }
         };
         _tray.Clicked += (_, _) => ShowWindow();
         TrayIcon.SetIcons(this, [_tray]);
+        _spin.Tick += (_, _) => { _frame++; ShowIcon(); };
+    }
+
+    // Spins while syncing; a green tick for a few seconds when it's done.
+    private void ShowIcon()
+    {
+        if (_tray == null || _icons == null) return;
+        var mood = _mood == TrayMood.Idle && DateTime.UtcNow < _doneUntilUtc ? TrayMood.Done : _mood;
+        _tray.Icon = _icons.Get(mood, _frame);
+        _spin.IsEnabled = mood is TrayMood.Syncing or TrayMood.Done;
     }
 
     private void UpdateTray()
@@ -61,6 +80,11 @@ public partial class App : Application
         var text = "Backup to Google Drive\n" + _window.OverallStatus;
         _tray.ToolTipText = text.Length > 127 ? text[..126] + "…" : text;
         _pauseItem!.Header = _window.Paused ? "Resume syncing" : "Pause syncing";
+        _syncItem!.Header = _window.Mood == TrayMood.Error ? "Retry now" : "Sync now";
+        if (_window.Mood == _mood) return;
+        if (_mood == TrayMood.Syncing && _window.Mood == TrayMood.Idle) _doneUntilUtc = DateTime.UtcNow.AddSeconds(4);
+        _mood = _window.Mood;
+        ShowIcon();
     }
 
     public void ShowWindow()
@@ -73,6 +97,7 @@ public partial class App : Application
 
     public async Task QuitAsync()
     {
+        _spin.Stop();
         if (_tray != null) _tray.IsVisible = false;
         _window?.Quit();
         if (_sync != null) await _sync.DisposeAsync();

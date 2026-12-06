@@ -2,27 +2,32 @@ using BackupToGoogleDrive.Core;
 
 namespace BackupToGoogleDrive.Tests;
 
-public sealed class MirrorTests : IDisposable
+// Every test runs twice: Google Drive style IDs, and Koofr style where the ID is the path.
+public sealed class IdMirrorTests() : MirrorTests(pathIds: false);
+public sealed class PathMirrorTests() : MirrorTests(pathIds: true);
+
+public abstract class MirrorTests : IDisposable
 {
     private readonly string _temp = Path.Combine(Path.GetTempPath(), "BackupToGoogleDriveTests", Guid.NewGuid().ToString("N"));
     private readonly string _root;
     private readonly SyncState _state;
-    private readonly FakeDrive _drive = new();
+    private readonly FakeDrive _drive;
     private readonly FolderMirror _mirror;
     private readonly List<string> _log = [];
     private static readonly CancellationToken None = CancellationToken.None;
 
-    public MirrorTests()
+    protected MirrorTests(bool pathIds)
     {
+        _drive = new FakeDrive(pathIds);
         _root = Path.Combine(_temp, "my.files");
         Directory.CreateDirectory(_root);
         _state = new SyncState(Path.Combine(_temp, "state.db"));
         _mirror = Mirror(new MirrorOptions { Settle = TimeSpan.Zero, DeleteLimit = 3 });
     }
 
-    private FolderMirror Mirror(MirrorOptions options)
+    private FolderMirror Mirror(MirrorOptions options, string driveName = "my.files")
     {
-        var mirror = new FolderMirror("pair", _root, "my.files", _drive, _state, options);
+        var mirror = new FolderMirror("pair", _root, driveName, _drive, _state, options);
         mirror.Logged += (_, line) => { lock (_log) _log.Add(line); };
         return mirror;
     }
@@ -173,6 +178,23 @@ public sealed class MirrorTests : IDisposable
         Assert.Equal(2, _drive.Moves);
         Assert.Equal(["my.files/pictures/1.jpg", "my.files/pictures/2.jpg"], _drive.Tree().Keys.Order());
         Assert.Equal(["my.files", "my.files/pictures"], _drive.Folders());
+    }
+
+    // Where IDs are paths, a folder rename changes every ID inside it.
+    [Fact]
+    public async Task FilesInARenamedFolderCanStillBeUpdated()
+    {
+        Write(@"photos\1.jpg", "1");
+        await Full();
+
+        Directory.Move(Path.Combine(_root, "photos"), Path.Combine(_root, "pictures"));
+        await Renamed("photos", "pictures");
+        Write(@"pictures\1.jpg", "new", minutesAgo: 5);
+        await Changed(@"pictures\1.jpg");
+
+        Assert.Equal(1, _drive.Uploads);
+        Assert.Equal(1, _drive.Updates);
+        Assert.Equal(new Dictionary<string, string> { ["my.files/pictures/1.jpg"] = "new" }, _drive.Tree());
     }
 
     [Fact]
@@ -383,6 +405,146 @@ public sealed class MirrorTests : IDisposable
         File.Delete(Path.Combine(_root, "renamed.txt"));
         await WaitFor(() => _drive.Tree().Count == 0);
         await mirror.StopAsync();
+    }
+
+    [Fact]
+    public async Task TopOfMyDriveWorksAndIsNeverChecked()
+    {
+        using var mirror = Mirror(new MirrorOptions { Settle = TimeSpan.Zero }, driveName: "");
+        Write("a.txt", "a");
+        Write(@"docs\b.txt", "b");
+        await mirror.SyncAsync([], null, false, None);
+        Assert.Equal(new Dictionary<string, string> { ["a.txt"] = "a", ["docs/b.txt"] = "b" }, _drive.Tree());
+
+        // Drive says the top doesn't exist; that must not look like a deleted folder.
+        await mirror.SyncAsync([], null, false, None);
+        Assert.Equal(2, _drive.Uploads);
+        Assert.DoesNotContain(_log, l => l.Contains("deleted in Google Drive"));
+
+        File.Move(Path.Combine(_root, "a.txt"), Path.Combine(_root, "c.txt"));
+        File.Delete(Path.Combine(_root, "docs", "b.txt"));
+        await mirror.SyncAsync([("a.txt", "c.txt")], ["docs"], false, None);
+        Assert.Equal(new Dictionary<string, string> { ["c.txt"] = "a" }, _drive.Tree());
+        Assert.Equal(2, _drive.Uploads);
+    }
+
+    [Fact]
+    public async Task ProgressCountsFilesAndBytes()
+    {
+        Write("a.txt", "aaaa");
+        Write("b.txt", "bbbbbbbb");
+        var seen = new List<MirrorProgress>();
+        _mirror.StatusChanged += m => { if (m.Status.Progress is { } p) seen.Add(p); };
+        await Full();
+
+        Assert.All(seen, p => { Assert.Equal(2, p.FilesTotal); Assert.Equal(12, p.BytesTotal); });
+        // Halfway through a file shows up, not just whole files.
+        Assert.Contains(seen, p => p.FilesDone == 0 && p.BytesDone == 2);
+        Assert.Equal((2, 12L), (seen[^1].FilesDone, seen[^1].BytesDone));
+        Assert.Equal(1, seen[^1].Fraction);
+
+        // Nothing to send: no progress at all.
+        seen.Clear();
+        await Full();
+        Assert.Empty(seen);
+    }
+
+    [Fact]
+    public async Task ProgressCountsFoldersFirst()
+    {
+        Write(@"a\x.txt", "x");
+        Write(@"a\b\y.txt", "yy");
+        Directory.CreateDirectory(Path.Combine(_root, "empty"));
+        var seen = new List<(MirrorProgress Progress, string Text)>();
+        _mirror.StatusChanged += m => { if (m.Status.Progress is { } p) seen.Add((p, m.Status.Text)); };
+        await Full();
+
+        Assert.All(seen, s => Assert.Equal((3, 2), (s.Progress.FoldersTotal, s.Progress.FilesTotal)));
+        Assert.Contains(seen, s => s.Progress.MakingFolders && s.Progress.FoldersDone == 1 && s.Text == "Creating folders…");
+        // Every folder is made before the first file goes.
+        Assert.All(seen.Where(s => s.Progress.FilesDone > 0), s => Assert.False(s.Progress.MakingFolders));
+        Assert.Equal(1, seen[^1].Progress.Fraction);
+    }
+
+    [Fact]
+    public async Task MovedFilesComeOffTheProgress()
+    {
+        Write("a.txt", "aaaa");
+        await Full();
+        File.Move(Path.Combine(_root, "a.txt"), Path.Combine(_root, "b.txt"));
+        Write("c.txt", "c");
+        var seen = new List<MirrorProgress>();
+        _mirror.StatusChanged += m => { if (m.Status.Progress is { } p) seen.Add(p); };
+        await Full();
+
+        // b.txt is a move, not an upload, so only c.txt is left to send and the bar still gets to the end.
+        Assert.Equal((1, 1, 1L), (seen[^1].FilesDone, seen[^1].FilesTotal, seen[^1].BytesTotal));
+        Assert.Equal(1, seen[^1].Fraction);
+    }
+
+    [Fact]
+    public async Task UncheckedSubfoldersLeaveDriveAndComeBack()
+    {
+        Write("a.txt", "a");
+        Write(@"photos\p.jpg", "p");
+        Write(@"photos\raw\r.dng", "r");
+        await Full();
+
+        using (var skipping = Mirror(new MirrorOptions { Settle = TimeSpan.Zero, SkippedFolders = [@"photos\raw"] }))
+        {
+            await skipping.SyncAsync([], null, false, None);
+            Assert.Equal(new Dictionary<string, string> { ["my.files/a.txt"] = "a", ["my.files/photos/p.jpg"] = "p" }, _drive.Tree());
+            // Changes inside it, and renames into it, are ignored like any exclude.
+            Write(@"photos\raw\new.dng", "n");
+            await skipping.SyncAsync([], [@"photos\raw\new.dng"], false, None);
+            Assert.Equal(2, _drive.Tree().Count);
+        }
+
+        await Full();
+        Assert.Equal("n", _drive.Tree()["my.files/photos/raw/new.dng"]);
+        Assert.Equal("r", _drive.Tree()["my.files/photos/raw/r.dng"]);
+    }
+
+    [Fact]
+    public void TimeLeftComesFromWhatsDoneSoFar()
+    {
+        var start = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var half = new MirrorProgress(5, 10, 50L << 20, 100L << 20, start);
+        Assert.Null(half.Remaining(start.AddSeconds(1)));
+        Assert.Equal(TimeSpan.FromMinutes(2), half.Remaining(start.AddMinutes(2)));
+        Assert.Equal(0.5, half.Fraction);
+        Assert.Null(new MirrorProgress(0, 10, 0, 100, start).Remaining(start.AddMinutes(5)));
+    }
+
+    [Fact]
+    public async Task ChangingTheDestinationMovesInsteadOfUploading()
+    {
+        Write("a.txt", "a");
+        Write(@"docs\b.txt", "b");
+        await Full();
+
+        // Folder to folder: one move.
+        await FolderMirror.MoveDestinationAsync("pair", "Archive/old", _drive, _state, None);
+        Assert.Equal(1, _drive.Moves);
+        using (var moved = Mirror(new MirrorOptions { Settle = TimeSpan.Zero }, "Archive/old"))
+            await moved.SyncAsync([], null, false, None);
+        Assert.Equal(new Dictionary<string, string> { ["Archive/old/a.txt"] = "a", ["Archive/old/docs/b.txt"] = "b" }, _drive.Tree());
+
+        // Folder to the top, then back into a folder: what's inside moves piece by piece.
+        await FolderMirror.MoveDestinationAsync("pair", "", _drive, _state, None);
+        Assert.Equal(new Dictionary<string, string> { ["a.txt"] = "a", ["docs/b.txt"] = "b" }, _drive.Tree());
+        await FolderMirror.MoveDestinationAsync("pair", "Back", _drive, _state, None);
+        using (var back = Mirror(new MirrorOptions { Settle = TimeSpan.Zero }, "Back"))
+            await back.SyncAsync([], null, false, None);
+        Assert.Equal(new Dictionary<string, string> { ["Back/a.txt"] = "a", ["Back/docs/b.txt"] = "b" }, _drive.Tree());
+        Assert.Equal(2, _drive.Uploads);
+
+        // The moved files are still the same files.
+        Write(@"docs\b.txt", "new", minutesAgo: 5);
+        using (var again = Mirror(new MirrorOptions { Settle = TimeSpan.Zero }, "Back"))
+            await again.SyncAsync([], null, false, None);
+        Assert.Equal(1, _drive.Updates);
+        Assert.Equal(2, _drive.Uploads);
     }
 
     private static async Task WaitFor(Func<bool> condition)

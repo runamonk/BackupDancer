@@ -10,7 +10,8 @@ class Program
     // Per user, so two people signed in to one computer each get their own copy.
     private static readonly string InstanceName = "BackupToGoogleDrive-" + Environment.UserName;
 
-    // --tray starts hidden; that's how Windows starts it at sign-in.
+    // It always starts hidden once it's set up. --tray (how Windows starts it at sign-in) keeps it
+    // hidden even when it isn't, so a signed-out app doesn't pop up at every sign-in.
     public static bool StartInTray { get; private set; }
 
     [STAThread]
