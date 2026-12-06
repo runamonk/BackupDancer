@@ -4,7 +4,9 @@ using BackupToGoogleDrive.Core;
 namespace BackupToGoogleDrive.Tests;
 
 // Drive in memory. Counts calls so tests can tell a move from a fresh upload.
-internal sealed class FakeDrive : IDriveClient
+// With pathIds it acts like Koofr: an item's ID is its path, case is ignored, uploads replace a
+// file of the same name, and moving onto a name that's taken replaces what was there.
+internal sealed class FakeDrive(bool pathIds = false) : IDriveClient
 {
     public sealed class Item
     {
@@ -17,11 +19,35 @@ internal sealed class FakeDrive : IDriveClient
     }
 
     public readonly Dictionary<string, Item> Items = [];
+    public string Name => "Google Drive";
     public int Uploads, Updates, Moves, Trashes;
     private int _next;
 
-    private Item Live(string id) =>
-        Items.TryGetValue(id, out var item) && !IsTrashed(item) ? item : throw new DriveItemMissingException(id);
+    private Item Live(string id) => Find(id) ?? throw new DriveItemMissingException(id);
+
+    private Item? Find(string id)
+    {
+        lock (Items)
+            return pathIds
+                ? Items.Values.FirstOrDefault(i => !IsTrashed(i) && string.Equals(IdOf(i), id, StringComparison.OrdinalIgnoreCase))
+                : Items.TryGetValue(id, out var item) && !IsTrashed(item) ? item : null;
+    }
+
+    private string IdOf(Item item) => pathIds ? "/" + PathOf(item) : item.Id;
+
+    private Item? Named(string? parent, string name) =>
+        Items.Values.FirstOrDefault(i => i.Parent == parent && !IsTrashed(i)
+            && string.Equals(i.Name, name, pathIds ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+
+    // The top of My Drive is a null parent here. Like the real thing, it always takes things.
+    private string? Parent(string? id)
+    {
+        if (id == null || id == IDriveClient.Top) return null;
+        return Live(id).Id;
+    }
+
+    // Byte counts reported while uploading, for the progress tests.
+    public readonly List<long> Reported = [];
 
     private bool IsTrashed(Item item)
     {
@@ -36,56 +62,71 @@ internal sealed class FakeDrive : IDriveClient
     // Like the real client: an existing folder with that name is reused.
     public Task<string> CreateFolderAsync(string name, string? parentId, CancellationToken cancel)
     {
-        if (parentId != null) Live(parentId);
+        parentId = Parent(parentId);
         if (Rejected.Contains(name)) throw new DriveRejectedException("Bad name " + name);
         lock (Items)
         {
-            if (Items.Values.FirstOrDefault(i => i.Folder && i.Parent == parentId && i.Name == name && !IsTrashed(i)) is { } existing)
-                return Task.FromResult(existing.Id);
+            if (Named(parentId, name) is { } existing)
+            {
+                if (existing.Folder) return Task.FromResult(IdOf(existing));
+                if (pathIds) throw new DriveRejectedException("A file has that name");
+            }
             var item = new Item { Id = "id" + ++_next, Name = name, Parent = parentId, Folder = true };
             Items[item.Id] = item;
-            return Task.FromResult(item.Id);
+            return Task.FromResult(IdOf(item));
         }
     }
 
-    public Task<DriveFile> UploadAsync(Stream content, string name, string parentId, DateTime modifiedUtc, CancellationToken cancel)
+    public Task<DriveFile> UploadAsync(Stream content, string name, string parentId, DateTime modifiedUtc, Action<long>? sent, CancellationToken cancel)
     {
-        Live(parentId);
+        var parent = Parent(parentId);
         if (Rejected.Contains(name)) throw new DriveRejectedException("Bad name " + name);
         Uploads++;
-        var item = new Item { Id = "id" + ++_next, Name = name, Parent = parentId, Content = Read(content) };
-        lock (Items) Items[item.Id] = item;
-        return Task.FromResult(new DriveFile(item.Id, Md5(item.Content)));
+        var item = new Item { Id = "id" + ++_next, Name = name, Parent = parent, Content = Read(content, sent) };
+        lock (Items)
+        {
+            if (pathIds && Named(parent, name) is { } old) old.Trashed = true;
+            Items[item.Id] = item;
+        }
+        return Task.FromResult(new DriveFile(IdOf(item), Md5(item.Content)));
     }
 
-    public Task<DriveFile> UpdateContentAsync(string id, Stream content, string name, DateTime modifiedUtc, CancellationToken cancel)
+    public Task<DriveFile> UpdateContentAsync(string id, Stream content, string name, DateTime modifiedUtc, Action<long>? sent, CancellationToken cancel)
     {
         var item = Live(id);
         Updates++;
-        item.Content = Read(content);
+        item.Content = Read(content, sent);
         return Task.FromResult(new DriveFile(id, Md5(item.Content)));
     }
 
-    public Task MoveAsync(string id, string name, string parentId, CancellationToken cancel)
+    public Task<string> MoveAsync(string id, string name, string parentId, CancellationToken cancel)
     {
         var item = Live(id);
-        Live(parentId);
+        var parent = Parent(parentId);
         Moves++;
+        if (pathIds && Named(parent, name) is { } taken && taken != item) { taken.Trashed = true; Trashes++; }
         item.Name = name;
-        item.Parent = parentId;
-        return Task.CompletedTask;
+        item.Parent = parent;
+        return Task.FromResult(IdOf(item));
     }
 
     public Task TrashAsync(string id, CancellationToken cancel)
     {
-        if (Items.TryGetValue(id, out var item)) { item.Trashed = true; Trashes++; }
+        if (Find(id) is { } item) { item.Trashed = true; Trashes++; }
         return Task.CompletedTask;
     }
 
-    public Task<bool> ExistsAsync(string id, CancellationToken cancel) =>
-        Task.FromResult(Items.TryGetValue(id, out var item) && !IsTrashed(item));
+    // Real Drive says the top doesn't exist too, since this app didn't make it.
+    public Task<bool> ExistsAsync(string id, CancellationToken cancel) => Task.FromResult(Find(id) != null);
 
-    // Every live file as "folder/name" => content, under the one top-level folder.
+    private string PathOf(Item item)
+    {
+        var parts = new List<string>();
+        for (Item? i = item; i != null; i = i.Parent == null ? null : Items[i.Parent]) parts.Insert(0, i.Name);
+        return string.Join("/", parts);
+    }
+
+    // Every live file as "folder/name" => content, from the top of My Drive.
     public Dictionary<string, string> Tree()
     {
         var tree = new Dictionary<string, string>();
@@ -106,11 +147,19 @@ internal sealed class FakeDrive : IDriveClient
         return string.Join("/", parts);
     }).Order().ToList();
 
-    private static byte[] Read(Stream stream)
+    // Reports halfway and at the end, like chunks going up.
+    private byte[] Read(Stream stream, Action<long>? sent)
     {
         using var copy = new MemoryStream();
         stream.CopyTo(copy);
-        return copy.ToArray();
+        var bytes = copy.ToArray();
+        if (sent != null)
+        {
+            sent(bytes.Length / 2);
+            sent(bytes.Length);
+            lock (Reported) Reported.Add(bytes.Length);
+        }
+        return bytes;
     }
 
     private static string Md5(byte[] bytes) => Convert.ToHexStringLower(MD5.HashData(bytes));

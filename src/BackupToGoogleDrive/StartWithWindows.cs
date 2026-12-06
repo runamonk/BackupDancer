@@ -8,7 +8,8 @@ internal static class StartWithWindows
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string Name = "BackupToGoogleDrive";
 
-    private static string Command => $"\"{Environment.ProcessPath}\" --tray";
+    // The app's own exe, not ProcessPath: under the debugger that's dotnet.exe.
+    private static string Command => $"\"{Path.Combine(AppContext.BaseDirectory, "BackupToGoogleDrive.exe")}\" --tray";
 
     public static bool IsOn
     {
@@ -26,10 +27,13 @@ internal static class StartWithWindows
         else key.DeleteValue(Name, false);
     }
 
-    // The app folder may have moved since the entry was written.
+    // The app folder may have moved since the entry was written. Not from a debug build, or every
+    // F5 would point Windows at the build folder.
     public static void Refresh()
     {
+#if !DEBUG
         using var key = Registry.CurrentUser.OpenSubKey(RunKey, true);
         if (key?.GetValue(Name) is string current && current != Command) key.SetValue(Name, Command);
+#endif
     }
 }

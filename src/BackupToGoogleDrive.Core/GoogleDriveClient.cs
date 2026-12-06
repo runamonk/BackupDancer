@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using Google;
 using Google.Apis.Drive.v3;
@@ -22,46 +23,67 @@ public sealed class GoogleDriveClient(DriveService service) : IDriveClient
         return (await Retry(() => request.ExecuteAsync(cancel), cancel)).User.EmailAddress;
     }
 
+    // Folders made since the app started. Nothing else can be inside them yet, so there's no point
+    // looking before making a folder in one; that halves the calls on a first upload.
+    private readonly ConcurrentDictionary<string, bool> _made = new();
+
     public async Task<string> CreateFolderAsync(string name, string? parentId, CancellationToken cancel)
     {
-        // drive.file only lists folders this app made, so this never picks up one of yours.
-        var find = service.Files.List();
-        find.Q = $"name = '{Quote(name)}' and '{parentId ?? "root"}' in parents and mimeType = '{FolderType}' and trashed = false";
-        find.Fields = "files(id)";
-        find.PageSize = 1;
-        if ((await Retry(() => find.ExecuteAsync(cancel), cancel)).Files?.FirstOrDefault() is { } existing) return existing.Id;
+        if (parentId == null || !_made.ContainsKey(parentId))
+        {
+            // drive.file only lists folders this app made, so this never picks up one of yours.
+            var find = service.Files.List();
+            find.Q = $"name = '{Quote(name)}' and '{parentId ?? "root"}' in parents and mimeType = '{FolderType}' and trashed = false";
+            find.Fields = "files(id)";
+            find.PageSize = 1;
+            if ((await Retry(() => find.ExecuteAsync(cancel), cancel)).Files?.FirstOrDefault() is { } existing) return existing.Id;
+        }
 
         var request = service.Files.Create(new DriveData.File
         {
             Name = name, MimeType = FolderType, Parents = parentId == null ? null : [parentId]
         });
         request.Fields = "id";
-        return (await Retry(() => request.ExecuteAsync(cancel), cancel, parentId)).Id;
+        var id = (await Retry(() => request.ExecuteAsync(cancel), cancel, parentId)).Id;
+        _made[id] = true;
+        return id;
     }
 
     private static string Quote(string value) => value.Replace(@"\", @"\\").Replace("'", @"\'");
 
-    public async Task<DriveFile> UploadAsync(Stream content, string name, string parentId, DateTime modifiedUtc, CancellationToken cancel)
+    public async Task<DriveFile> UploadAsync(Stream content, string name, string parentId, DateTime modifiedUtc, Action<long>? sent, CancellationToken cancel)
     {
         var request = service.Files.Create(new DriveData.File
         {
             Name = name, Parents = [parentId], ModifiedTimeDateTimeOffset = modifiedUtc
         }, content, ContentType(name));
         request.Fields = "id, md5Checksum";
+        Track(request, sent);
         // A 404 here means the parent folder was deleted in Drive.
         await Retry(async () => { content.Position = 0; return Check(await request.UploadAsync(cancel)); }, cancel, parentId);
         return new DriveFile(request.ResponseBody.Id, request.ResponseBody.Md5Checksum);
     }
 
-    public async Task<DriveFile> UpdateContentAsync(string id, Stream content, string name, DateTime modifiedUtc, CancellationToken cancel)
+    public async Task<DriveFile> UpdateContentAsync(string id, Stream content, string name, DateTime modifiedUtc, Action<long>? sent, CancellationToken cancel)
     {
         var request = service.Files.Update(new DriveData.File { ModifiedTimeDateTimeOffset = modifiedUtc }, id, content, ContentType(name));
         request.Fields = "id, md5Checksum";
+        Track(request, sent);
         await Retry(async () => { content.Position = 0; return Check(await request.UploadAsync(cancel)); }, cancel, id);
         return new DriveFile(request.ResponseBody.Id, request.ResponseBody.Md5Checksum);
     }
 
-    public async Task MoveAsync(string id, string name, string parentId, CancellationToken cancel)
+    // Progress comes once per chunk. 4 MB (rather than the default 10) moves the bar every few seconds
+    // on a home connection, for one extra round trip per chunk.
+    private static void Track<T>(ResumableUpload<DriveData.File, T> request, Action<long>? sent)
+    {
+        request.ChunkSize = 16 * ResumableUpload.MinimumChunkSize;
+        if (sent != null) request.ProgressChanged += p => sent(p.BytesSent);
+    }
+
+    public string Name => "Google Drive";
+
+    public async Task<string> MoveAsync(string id, string name, string parentId, CancellationToken cancel)
     {
         var get = service.Files.Get(id);
         get.Fields = "parents";
@@ -74,6 +96,7 @@ public sealed class GoogleDriveClient(DriveService service) : IDriveClient
             update.RemoveParents = string.Join(",", parents);
         }
         await Retry(() => update.ExecuteAsync(cancel), cancel, id);
+        return id;
     }
 
     public async Task TrashAsync(string id, CancellationToken cancel)

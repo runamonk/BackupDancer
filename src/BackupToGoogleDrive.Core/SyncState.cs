@@ -93,8 +93,9 @@ public sealed class SyncState : IDisposable
         }
     }
 
-    // Renames the path and everything under it.
-    public void Move(string pair, string from, string to)
+    // Renames the path and everything under it. Ids is set when the drive's IDs are paths (Koofr), so
+    // they change along with the names.
+    public void Move(string pair, string from, string to, (string From, string To)? ids = null)
     {
         lock (_lock)
         {
@@ -103,10 +104,32 @@ public sealed class SyncState : IDisposable
             foreach (var entry in entries)
                 Command("DELETE FROM items WHERE pair = $pair AND key = $key", ("$pair", pair), ("$key", Key(entry.Path))).ExecuteNonQuery();
             foreach (var entry in entries)
-                PutLocked(pair, entry with { Path = to + entry.Path[from.Length..] });
+                PutLocked(pair, entry with
+                {
+                    Path = to + entry.Path[from.Length..],
+                    DriveId = ids is { } i ? Rewrite(entry.DriveId, i.From, i.To) : entry.DriveId
+                });
             transaction.Commit();
         }
     }
+
+    // A folder whose ID is a path moved in the drive, so every ID inside it changes too.
+    public void ReplaceIds(string pair, string from, string to)
+    {
+        lock (_lock)
+        {
+            using var transaction = _db.BeginTransaction();
+            foreach (var entry in UnderLocked(pair, ""))
+                if (Rewrite(entry.DriveId, from, to) is var id && id != entry.DriveId) PutLocked(pair, entry with { DriveId = id });
+            transaction.Commit();
+        }
+    }
+
+    // Koofr ignores case in paths, so this does too.
+    private static string Rewrite(string id, string from, string to) =>
+        string.Equals(id, from, StringComparison.OrdinalIgnoreCase) ? to
+        : id.StartsWith(from + "/", StringComparison.OrdinalIgnoreCase) ? to + id[from.Length..]
+        : id;
 
     private SqliteCommand Command(string sql, params (string Name, object? Value)[] parameters)
     {

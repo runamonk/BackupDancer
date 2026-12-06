@@ -2,12 +2,12 @@
 
 ![App icon](src/BackupToGoogleDrive/Assets/BackupToGoogleDrive.png)
 
-**One-way mirror from local folders into Google Drive, from the system tray.**
+**One-way mirror from local folders into Google Drive or Koofr, from the system tray.**
 
 Pick one or more local folders (say, your Syncthing folder) and everything in them is copied into
 Google Drive as it changes, including renames and deletes. You don't need a local copy of Google
 Drive. Your phone and tablet then see the files in the Google Drive app and download them when you
-open them.
+open them. Each folder can go to Google Drive or to [Koofr](https://koofr.eu) instead.
 
 C# / .NET 10 and Avalonia, with the same look, themes and settings layout as Brain Pending.
 
@@ -20,6 +20,8 @@ about five minutes:
 2. **APIs & Services → Library**: find **Google Drive API** and turn it on.
 3. **Google Auth Platform → Branding / Audience**: choose **External**, fill in the app name and your
    email, and add yourself as a test user. Don't upload a logo; that sends the app to Google for review.
+   Publishing (next step) also wants a home page, a privacy policy link and an authorised domain, even
+   though they look optional. The GitHub repo URL, its `#readme` link and `github.com` will do.
 4. **Audience → Publish app**, so its status is **In production**. **Skip this and Google signs you
    out every 7 days.** The app only asks for `drive.file`, which Google counts as non-sensitive, so
    publishing needs no review.
@@ -28,6 +30,15 @@ about five minutes:
 
 With `drive.file` the app can see and change only the files and folders it created, not the rest of
 your Drive.
+
+## Setting up Koofr (instead of, or as well as, Google)
+
+1. On Koofr's website: **Preferences → Password → App passwords**, and generate one (any name). Your
+   own password won't work here.
+2. In the app: **Settings → Koofr**, enter your Koofr email and that app password, then **Sign in**.
+
+The app checks it with Koofr and saves it encrypted for your Windows account. Then pick **Koofr** under
+**Back up to** when adding a folder.
 
 ## Run
 
@@ -44,10 +55,27 @@ publish.cmd   # self-contained build into C:\my.files\Tools\BackupToGoogleDrive
 
 ## How it behaves
 
-- **Each folder goes where you say in Google Drive**, such as `Backups/Laptop/my.files`. Folders on
-  the way are created if they're missing. Ones this app made before are reused; folders you made
-  yourself are invisible to it, so it makes its own alongside them. Renaming or moving the folder in
-  Drive afterwards is fine; the app tracks it by ID, not by path.
+- **Each folder goes where you say in Google Drive**, such as `Backups/Laptop/my.files`, or straight
+  into My Drive if you leave the place empty. Folders on the way are created if they're missing. Ones
+  this app made before are reused; folders you made yourself are invisible to it, so it makes its own
+  alongside them. Renaming or moving the folder in Drive afterwards is fine; the app tracks it by ID,
+  not by path.
+- **Koofr works the same way**, with two differences. Koofr finds things by path, so move or rename
+  the destination with **Edit…** in the app, not on Koofr's website: there it looks deleted and is
+  uploaded again. And folders already there under that name are used as they are, whoever made them.
+  Switching a folder between Google Drive and Koofr in **Edit…** uploads it all to the new one and
+  leaves the old copy alone.
+- **Pick which subfolders go**, in a tree of checkboxes when adding or editing a folder. Unchecking a
+  folder leaves out everything in it; checking one folder inside an unchecked one brings back just that
+  branch. New subfolders are included until you uncheck them. Unchecking something already uploaded
+  deletes it from Drive (to the trash; big deletes wait for you), and checking it again uploads it.
+- **Edit… changes a folder later** (in the folder's **⋯** menu). A new place in Drive moves what's
+  already there instead of uploading it again. A different folder on this computer makes Drive match
+  the new one, so anything not in it is deleted from Drive (big deletes still wait for you).
+- **Progress shows as it goes:** a bar per folder with folders to create, then files and bytes to
+  send, and roughly how long is left; the same in the status bar and the tray icon's tooltip. The
+  estimate counts each file or folder as about a megabyte's worth of time on top of its size, so it's
+  sensible for big files and for piles of small ones.
 - **Changes go out as they happen.** A file watcher notices changes, waits for the folder to be quiet
   for a few seconds, then sends them. The whole folder is also compared every hour (configurable), and
   on every start, to catch anything the watcher missed or that changed while the app was closed.
@@ -64,7 +92,16 @@ publish.cmd   # self-contained build into C:\my.files\Tools\BackupToGoogleDrive
 - **Skipped by default:** Syncthing's own files (`.stfolder`, `.stignore`, `.stversions`), its
   half-downloaded temp files, its `*.sync-conflict-*` copies, and `desktop.ini`, `Thumbs.db` and
   Office `~$` lock files. Edit the list in **Settings → Sync**.
-- Closing the window keeps it running in the tray. **Quit** is in the tray icon's menu.
+- **Something went wrong?** The folder says what, and when it'll try again by itself (a minute
+  later). **Retry** on the folder, or **Retry now** in the tray menu, tries straight away.
+- **The tray icon shows what's going on:** a spinning blue badge while syncing, a green tick for a few
+  seconds when it's done, amber when deletes are waiting for you, red when something's wrong, grey
+  when paused, and the plain icon when everything's up to date.
+- **It lives in the tray.** Starting it opens the window only while there's setup to do; after that it
+starts hidden. Click the tray icon, or start it again, to open the window. Closing the window keeps
+it running; **Quit** is in the tray icon's menu.
+- **Start when I sign in to Windows** (Settings → General) starts it hidden in the tray. Turn it on
+  from the published copy (`publish.cmd`), not from a debug run, so Windows starts the right exe.
 
 ## Things to know
 
@@ -92,4 +129,5 @@ spread them around):
 | `state.db` | What's already in Drive (SQLite). Delete it and the next pass uploads everything again |
 | `auth\client.dat` | Your OAuth client file, encrypted for your Windows account |
 | `auth\token-*.dat` | The sign-in token, encrypted the same way |
+| `auth\koofr.dat` | Your Koofr email and app password, encrypted the same way |
 | `activity.log` | Everything uploaded, moved and deleted. Rolls over at 5 MB |

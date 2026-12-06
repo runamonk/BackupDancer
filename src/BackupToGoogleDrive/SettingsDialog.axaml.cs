@@ -8,7 +8,7 @@ namespace BackupToGoogleDrive;
 
 public partial class SettingsDialog : Window
 {
-    internal enum Tab { General, Google, Sync }
+    internal enum Tab { General, Google, Koofr, Sync }
     internal sealed record Result(SyncSettings Sync, bool StartWithWindows);
 
     private readonly SyncService _sync = null!;
@@ -33,6 +33,8 @@ public partial class SettingsDialog : Window
         ExcludesBox.Text = string.Join(Environment.NewLine, sync.Excludes ?? Excludes.Defaults);
         Tabs.SelectedIndex = (int)tab;
         RefreshAccount();
+        RefreshKoofr();
+        KoofrPassword.KeyDown += (_, e) => { if (e.Key == Key.Enter) KoofrSignIn_Click(null, new RoutedEventArgs()); };
         _sync.AccountChanged += RefreshAccount;
         Closed += (_, _) => _sync.AccountChanged -= RefreshAccount;
         AddHandler(KeyDownEvent, (_, e) =>
@@ -49,6 +51,45 @@ public partial class SettingsDialog : Window
         AccountText.Text = _sync.SignedIn ? "Signed in" + (_sync.AccountEmail is { } email ? " as " + email : "") + "." : "Not signed in.";
         SignInButton.IsEnabled = _sync.Account.HasClient && !_sync.SignedIn;
         SignOutButton.IsEnabled = _sync.SignedIn;
+    }
+
+    private void RefreshKoofr()
+    {
+        var email = _sync.Koofr.Load()?.Email;
+        KoofrText.Text = email == null ? "Not signed in." : $"Signed in as {email}.";
+        KoofrSignInPanel.IsVisible = KoofrSignInButton.IsVisible = email == null;
+        KoofrSignOutButton.IsVisible = email != null;
+    }
+
+    private async void KoofrSignIn_Click(object? sender, RoutedEventArgs e)
+    {
+        var email = KoofrEmail.Text?.Trim() ?? "";
+        var password = KoofrPassword.Text ?? "";
+        if (email.Length == 0 || password.Length == 0) { ShowKoofrError("Enter your Koofr email and an app password."); return; }
+        KoofrSignInButton.IsEnabled = false;
+        KoofrText.Text = "Checking with Koofr…";
+        try
+        {
+            await _sync.KoofrSignInAsync(new KoofrLogin(email, password));
+            KoofrPassword.Text = "";
+            ShowKoofrError(null);
+        }
+        catch (Exception error) when (error is IOException or HttpRequestException or TaskCanceledException) { ShowKoofrError(error.Message); }
+        KoofrSignInButton.IsEnabled = true;
+        RefreshKoofr();
+    }
+
+    private void KoofrSignOut_Click(object? sender, RoutedEventArgs e)
+    {
+        try { _sync.KoofrSignOut(); ShowKoofrError(null); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ShowKoofrError(error.Message); }
+        RefreshKoofr();
+    }
+
+    private void ShowKoofrError(string? text)
+    {
+        KoofrError.Text = text;
+        KoofrError.IsVisible = text != null;
     }
 
     private void ShowError(string? text)
