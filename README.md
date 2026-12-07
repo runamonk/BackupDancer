@@ -1,6 +1,6 @@
-# Backup to Google Drive
+# Backup Dancer
 
-![App icon](src/BackupToGoogleDrive/Assets/BackupToGoogleDrive.png)
+![App icon](src/BackupDancer/Assets/BackupDancer.png)
 
 **One-way mirror from local folders into Google Drive or Koofr, from the system tray.**
 
@@ -9,12 +9,15 @@ Google Drive as it changes, including renames and deletes. You don't need a loca
 Drive. Your phone and tablet then see the files in the Google Drive app and download them when you
 open them. Each folder can go to Google Drive or to [Koofr](https://koofr.eu) instead.
 
+It does the moves in the background while you're on stage. It was called *Backup to Google Drive*
+until 1.1.0; copies of that update to this by themselves, settings and sign-ins included.
+
 C# / .NET 10 and Avalonia, with the same look, themes and settings layout as Brain Pending.
 
 ## Install
 
-Download the latest `BackupToGoogleDrive-x.y.z-win-x64.zip` from [Releases](../../releases), unzip it
-anywhere, and run `BackupToGoogleDrive.exe`. Nothing else is needed. It updates itself from then on
+Download the latest `BackupDancer-x.y.z-win-x64.zip` from [Releases](../../releases), unzip it
+anywhere, and run `BackupDancer.exe`. Nothing else is needed. It updates itself from then on
 (**Settings → General → Updates to this app**), never in the middle of an upload.
 
 ## Setting up Google (once)
@@ -48,13 +51,13 @@ The app checks it with Koofr and saves it encrypted for your Windows account. Th
 
 ## Run
 
-Install the .NET 10 SDK. In VS Code, pick **Backup to Google Drive** in Run and Debug and press
+Install the .NET 10 SDK. In VS Code, pick **Backup Dancer** in Run and Debug and press
 **F5**, or:
 
 ```powershell
-dotnet run --project src/BackupToGoogleDrive
+dotnet run --project src/BackupDancer
 dotnet test
-publish.cmd   # self-contained build into C:\my.files\Tools\BackupToGoogleDrive
+publish.cmd   # self-contained build into C:\my.files\Tools\BackupDancer
 ```
 
 `--tray` starts it hidden in the tray; **Start when I sign in to Windows** in Settings uses that.
@@ -139,7 +142,7 @@ it running; **Quit** is in the tray icon's menu.
 
 ## Where things are kept
 
-All in `%LocalAppData%\BackupToGoogleDrive`, never in the mirrored folders (so Syncthing doesn't
+All in `%LocalAppData%\BackupDancer`, never in the mirrored folders (so Syncthing doesn't
 spread them around):
 
 | File | What |

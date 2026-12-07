@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BackupDancer.Core/BackupDancer.Core.csproj" />
+    <Project Path="src/BackupDancer/BackupDancer.csproj" />
+    <Project Path="src/BackupDancer.Updater/BackupDancer.Updater.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BackupDancer.Tests/BackupDancer.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>BackupDancer.Updater</AssemblyName>
+    <ApplicationIcon>../BackupDancer/Assets/BackupDancer.ico</ApplicationIcon>
+    <Product>Backup Dancer</Product>
+    <!-- One standalone exe: it runs from a temp copy, away from the app's runtime files. -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <PublishTrimmed>true</PublishTrimmed>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Just the installer, not all of Core, so Google's libraries and SQLite stay out of this exe. -->
+    <Compile Include="..\BackupDancer.Core\UpdateInstaller.cs" Link="UpdateInstaller.cs" />
+  </ItemGroup>
+</Project>

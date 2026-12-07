@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
-$assetDirectory = Join-Path $PSScriptRoot '../src/BackupToGoogleDrive/Assets'
+$assetDirectory = Join-Path $PSScriptRoot '../src/BackupDancer/Assets'
 [IO.Directory]::CreateDirectory($assetDirectory) | Out-Null
 
 # Vector geometry rendered at 4x resolution, then downsampled for each Windows icon size.
@@ -49,12 +49,12 @@ foreach ($size in $sizes) {
     $stream = [IO.MemoryStream]::new()
     $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
     $frames += ,$stream.ToArray()
-    if ($size -eq 256) { $bitmap.Save((Join-Path $assetDirectory 'BackupToGoogleDrive.png'), [Drawing.Imaging.ImageFormat]::Png) }
+    if ($size -eq 256) { $bitmap.Save((Join-Path $assetDirectory 'BackupDancer.png'), [Drawing.Imaging.ImageFormat]::Png) }
     $stream.Dispose(); $g.Dispose(); $bitmap.Dispose()
 }
 $canvas.Dispose()
 
-$file = [IO.File]::Create((Join-Path $assetDirectory 'BackupToGoogleDrive.ico'))
+$file = [IO.File]::Create((Join-Path $assetDirectory 'BackupDancer.ico'))
 $writer = [IO.BinaryWriter]::new($file)
 $writer.Write([uint16]0); $writer.Write([uint16]1); $writer.Write([uint16]$sizes.Count)
 $offset = 6 + 16 * $sizes.Count
@@ -68,4 +68,4 @@ for ($i = 0; $i -lt $sizes.Count; $i++) {
 }
 foreach ($frame in $frames) { $writer.Write([byte[]]$frame) }
 $writer.Dispose()
-Write-Output 'Generated BackupToGoogleDrive.png and BackupToGoogleDrive.ico (16–256px).'
+Write-Output 'Generated BackupDancer.png and BackupDancer.ico (16–256px).'

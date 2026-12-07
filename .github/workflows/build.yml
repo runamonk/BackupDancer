@@ -20,7 +20,7 @@ jobs:
           global-json-file: global.json
 
       - name: Test
-        run: dotnet test tests/BackupToGoogleDrive.Tests -c Release
+        run: dotnet test tests/BackupDancer.Tests -c Release
 
       - name: Version
         shell: pwsh
@@ -30,28 +30,31 @@ jobs:
           "VERSION=$v" >> $env:GITHUB_ENV
 
       - name: Publish
-        run: dotnet publish src/BackupToGoogleDrive -c Release -r win-x64 --self-contained true -p:Version=${{ env.VERSION }} -o artifacts/BackupToGoogleDrive
+        run: dotnet publish src/BackupDancer -c Release -r win-x64 --self-contained true -p:Version=${{ env.VERSION }} -o artifacts/BackupDancer
 
       - name: Publish updater
         shell: pwsh
         run: |
-          dotnet publish src/BackupToGoogleDrive.Updater -c Release -p:Version=${{ env.VERSION }} -o artifacts/updater
-          Copy-Item artifacts/updater/BackupToGoogleDrive.Updater.exe artifacts/BackupToGoogleDrive/
+          dotnet publish src/BackupDancer.Updater -c Release -p:Version=${{ env.VERSION }} -o artifacts/updater
+          Copy-Item artifacts/updater/BackupDancer.Updater.exe artifacts/BackupDancer/
+          # Under the app's old name too: copies from before the rename restart that after updating,
+          # and it hands over to BackupDancer.exe.
+          Copy-Item artifacts/updater/BackupDancer.Updater.exe artifacts/BackupDancer/BackupToGoogleDrive.exe
 
       - name: Zip
         shell: pwsh
-        run: Compress-Archive artifacts/BackupToGoogleDrive/* BackupToGoogleDrive-${{ env.VERSION }}-win-x64.zip
+        run: Compress-Archive artifacts/BackupDancer/* BackupDancer-${{ env.VERSION }}-win-x64.zip
 
       - uses: actions/upload-artifact@v4
         with:
-          name: BackupToGoogleDrive-${{ env.VERSION }}
-          path: BackupToGoogleDrive-*.zip
+          name: BackupDancer-${{ env.VERSION }}
+          path: BackupDancer-*.zip
 
       - name: Release
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
-          files: BackupToGoogleDrive-*.zip
+          files: BackupDancer-*.zip
           generate_release_notes: true
           # Tags like v1.2.3-test are pre-releases, which the in-app updater never offers.
           prerelease: ${{ contains(github.ref_name, '-') }}
