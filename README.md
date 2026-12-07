@@ -94,8 +94,9 @@ with a dash, such as `v1.2.3-test`, makes a pre-release, which the app never ins
   sensible for big files and for piles of small ones.
 - **Changes go out as they happen.** A file watcher notices changes, waits for the folder to be quiet
   for a few seconds, then sends them. The whole folder is also compared on every start and every hour
-  (any number of minutes, hours or days in **Settings → Sync**), to catch anything the watcher missed
-  or that changed while the app was closed. Turn off **Send changes as they happen** there and only
+  (any number of minutes, hours or days in **Settings → Sync**, or at a set time such as Saturdays at
+  2:00), to catch anything the watcher missed or that changed while the app was closed. A set time
+  that's missed because the computer was off or asleep runs as soon as it's back. Turn off **Send changes as they happen** there and only
   those checks (and **Sync now**) find changes, which suits a machine that's only a backup.
 - **Renames and moves are moves in the service, not uploads**, including whole folders and files moved
   while the app was closed (matched by size, time and checksum).
