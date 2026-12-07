@@ -39,6 +39,18 @@ public partial class SettingsDialog : Window
         var unit = sync.FullScanMinutes % Minutes(sync.FullScanUnit) == 0 ? sync.FullScanUnit : CheckUnit.Minutes;
         FullScanEvery.Value = sync.FullScanMinutes / Minutes(unit);
         FullScanUnit.SelectedIndex = (int)unit;
+        // Days in the order this computer's calendar uses, after "every day".
+        var first = (int)System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek;
+        _days = [null, .. Enumerable.Range(0, 7).Select(i => (DayOfWeek?)(DayOfWeek)((first + i) % 7))];
+        FullScanDay.ItemsSource = _days.Select(d => d is { } day ? "on " + System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.GetDayName(day) : "every day").ToList();
+        FullScanDay.SelectedIndex = Array.IndexOf(_days, sync.FullScanDay);
+        FullScanAt.SelectedTime = TimeSpan.FromMinutes(sync.FullScanAt);
+        EveryRadio.IsChecked = !sync.Scheduled;
+        ScheduledRadio.IsChecked = sync.Scheduled;
+        EveryRadio.IsCheckedChanged += (_, _) => ShowSchedule();
+        FullScanDay.SelectionChanged += (_, _) => ShowSchedule();
+        FullScanAt.SelectedTimeChanged += (_, _) => ShowSchedule();
+        ShowSchedule();
         ExcludesBox.Text = string.Join(Environment.NewLine, sync.Excludes ?? Excludes.Defaults);
         Tabs.SelectedIndex = (int)tab;
         RefreshAccount();
@@ -150,7 +162,7 @@ public partial class SettingsDialog : Window
     private void Save_Click(object? sender, RoutedEventArgs e)
     {
         var excludes = (ExcludesBox.Text ?? "").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
-        Close(new Result(_original with
+        Close(new Result(Schedule(_original with
         {
             // Saved as null while they match the defaults, so later default changes still apply.
             Excludes = excludes.SequenceEqual(Excludes.Defaults) ? null : excludes,
@@ -158,7 +170,27 @@ public partial class SettingsDialog : Window
             FullScanMinutes = Math.Max(5, (int)(FullScanEvery.Value ?? 1) * Minutes((CheckUnit)FullScanUnit.SelectedIndex)),
             FullScanUnit = (CheckUnit)FullScanUnit.SelectedIndex,
             Watch = WatchBox.IsChecked == true
-        }, StartWithWindowsBox.IsChecked == true, AutoUpdateAppBox.IsChecked == true, (int)(AppCheckHours.Value ?? 24)));
+        }), StartWithWindowsBox.IsChecked == true, AutoUpdateAppBox.IsChecked == true, (int)(AppCheckHours.Value ?? 24)));
+    }
+
+    private DayOfWeek?[] _days = [];
+
+    private SyncSettings Schedule(SyncSettings sync) => sync with
+    {
+        Scheduled = ScheduledRadio.IsChecked == true,
+        FullScanDay = FullScanDay.SelectedIndex > 0 ? _days[FullScanDay.SelectedIndex] : null,
+        FullScanAt = (int)(FullScanAt.SelectedTime ?? TimeSpan.FromHours(2)).TotalMinutes
+    };
+
+    // Only the chosen row can be changed, and the hint says when the next check is.
+    private void ShowSchedule()
+    {
+        var scheduled = ScheduledRadio.IsChecked == true;
+        FullScanEvery.IsEnabled = FullScanUnit.IsEnabled = !scheduled;
+        FullScanDay.IsEnabled = FullScanAt.IsEnabled = scheduled;
+        FullScanHint.Text = scheduled
+            ? $"Next: {Schedule(_original).NextScheduled(DateTime.Now):dddd d MMMM 'at' t}. If the computer is off or asleep then, it runs as soon as it's back. Also runs every time the app starts."
+            : "Also runs every time the app starts. It catches anything the watcher missed, or everything if it's off. At least 5 minutes.";
     }
 
     private static int Minutes(CheckUnit unit) => unit switch { CheckUnit.Days => 24 * 60, CheckUnit.Hours => 60, _ => 1 };

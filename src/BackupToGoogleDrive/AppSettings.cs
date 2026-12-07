@@ -34,17 +34,23 @@ internal enum Destination { GoogleDrive, Koofr }
 
 // Null Excludes means the defaults, so new defaults reach people who never changed them.
 // FullScanMinutes is the real interval; FullScanUnit is only how it's shown (2 days, not 2880 minutes).
+// Scheduled instead runs it at FullScanAt (minutes after midnight, local time) on FullScanDay, or every
+// day when that's null.
 // Watch off means no file watchers: only the full check, starting up and Sync now find changes.
 internal sealed record SyncSettings(string[]? Excludes = null, int DeleteLimit = 100, int FullScanMinutes = 60,
-    CheckUnit FullScanUnit = CheckUnit.Minutes, bool Watch = true)
+    CheckUnit FullScanUnit = CheckUnit.Minutes, bool Watch = true,
+    bool Scheduled = false, DayOfWeek? FullScanDay = null, int FullScanAt = 2 * 60)
 {
     public MirrorOptions Options => new()
     {
         ExcludePatterns = Excludes ?? Core.Excludes.Defaults,
         DeleteLimit = DeleteLimit,
         FullScanEvery = TimeSpan.FromMinutes(Math.Max(5, FullScanMinutes)),
-        Watch = Watch
+        Watch = Watch,
+        NextFullScan = Scheduled ? now => NextScheduled(now.ToLocalTime()).ToUniversalTime() : null
     };
+
+    public DateTime NextScheduled(DateTime nowLocal) => MirrorOptions.NextAt(nowLocal, FullScanDay, TimeSpan.FromMinutes(FullScanAt));
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<CheckUnit>))]

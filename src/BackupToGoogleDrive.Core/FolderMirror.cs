@@ -43,6 +43,17 @@ public sealed record MirrorOptions
     public TimeSpan FullScanEvery { get; init; } = TimeSpan.FromHours(1);
     // Off: no watcher, so changes are only found by full checks (and SyncNow).
     public bool Watch { get; init; } = true;
+    // Set for a full check at a time of day (such as Saturdays at 2am) instead of every FullScanEvery.
+    // Given the time now (UTC), says when the next one is due (UTC).
+    public Func<DateTime, DateTime>? NextFullScan { get; init; }
+
+    // The next time a day and time comes round, in local time. A null day is every day.
+    public static DateTime NextAt(DateTime nowLocal, DayOfWeek? day, TimeSpan time)
+    {
+        var next = nowLocal.Date + time;
+        while (next <= nowLocal || day is { } d && next.DayOfWeek != d) next = next.AddDays(1);
+        return next;
+    }
     // Subfolders unchecked in the tree, relative to the folder. Left out like excludes, so anything
     // already uploaded from them is deleted from the service.
     public IReadOnlyCollection<string> SkippedFolders { get; init; } = [];
@@ -136,7 +147,10 @@ public sealed class FolderMirror : IDisposable
         var nextFull = DateTime.UtcNow;
         while (!cancel.IsCancellationRequested)
         {
+            // A minute at most, then look at the clock again: a long wait can sleep through a
+            // scheduled check when the computer does, or when the clock changes.
             var wait = nextFull - DateTime.UtcNow;
+            if (wait > TimeSpan.FromMinutes(1)) wait = TimeSpan.FromMinutes(1);
             try
             {
                 await _wake.WaitAsync(wait < TimeSpan.Zero ? TimeSpan.Zero : wait, cancel);
@@ -166,7 +180,7 @@ public sealed class FolderMirror : IDisposable
                 _dirty.Clear();
                 _renames.Clear();
             }
-            if (full) nextFull = DateTime.UtcNow + _options.FullScanEvery;
+            if (full) nextFull = _options.NextFullScan?.Invoke(DateTime.UtcNow) ?? DateTime.UtcNow + _options.FullScanEvery;
             if (!full && dirty.Length == 0 && renames.Length == 0) continue;
 
             _retryAtUtc = null;
