@@ -42,6 +42,11 @@ jobs:
         shell: pwsh
         run: Compress-Archive artifacts/BackupDancer/* BackupDancer-${{ env.VERSION }}-win-x64.zip
 
+      - name: Checksums
+        shell: pwsh
+        # The apps read these from github.com, so checking for updates needn't use the rate-limited API.
+        run: Get-ChildItem *-win-x64.zip | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content SHA256SUMS -Encoding ascii
+
       - uses: actions/upload-artifact@v4
         with:
           name: BackupDancer-${{ env.VERSION }}
@@ -51,7 +56,9 @@ jobs:
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
-          files: BackupDancer-*.zip
+          files: |
+            BackupDancer-*.zip
+            SHA256SUMS
           generate_release_notes: true
           # Tags like v1.2.3-test are pre-releases, which the in-app updater never offers.
           prerelease: ${{ contains(github.ref_name, '-') }}
