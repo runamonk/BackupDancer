@@ -3,7 +3,7 @@ using BackupToGoogleDrive.Core;
 
 namespace BackupToGoogleDrive.Tests;
 
-// Drive in memory. Counts calls so tests can tell a move from a fresh upload.
+// A cloud service in memory. Counts calls so tests can tell a move from a fresh upload.
 // With pathIds it acts like Koofr: an item's ID is its path, case is ignored, uploads replace a
 // file of the same name, and moving onto a name that's taken replaces what was there.
 internal sealed class FakeDrive(bool pathIds = false) : IDriveClient
@@ -56,7 +56,7 @@ internal sealed class FakeDrive(bool pathIds = false) : IDriveClient
         return false;
     }
 
-    // Names Google Drive won't take.
+    // Names the service won't take.
     public readonly HashSet<string> Rejected = [];
 
     // Like the real client: an existing folder with that name is reused.
@@ -108,6 +108,16 @@ internal sealed class FakeDrive(bool pathIds = false) : IDriveClient
         item.Name = name;
         item.Parent = parent;
         return Task.FromResult(IdOf(item));
+    }
+
+    // Like Koofr in path mode; like Google (can't say) otherwise.
+    public Task<IReadOnlyList<DriveListing>?> ListAsync(string folderId, CancellationToken cancel)
+    {
+        if (!pathIds) return Task.FromResult<IReadOnlyList<DriveListing>?>(null);
+        var parent = Parent(folderId);
+        lock (Items)
+            return Task.FromResult<IReadOnlyList<DriveListing>?>(Items.Values.Where(i => i.Parent == parent && !IsTrashed(i))
+                .Select(i => new DriveListing(IdOf(i), i.Name, i.Folder, i.Content.Length, i.Folder ? null : Md5(i.Content))).ToList());
     }
 
     public Task TrashAsync(string id, CancellationToken cancel)

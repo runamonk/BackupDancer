@@ -24,6 +24,15 @@
           <TextBlock Text="Starts quietly in the tray, so changes are copied without you opening anything."
                      TextWrapping="Wrap" Opacity="0.65" Margin="28,-8,0,0" />
 
+          <TextBlock Text="UPDATES TO THIS APP" FontSize="12" FontWeight="SemiBold" Margin="0,10,0,0" />
+          <CheckBox x:Name="AutoUpdateAppBox" Content="Keep Backup to Google Drive up to date" />
+          <TextBlock x:Name="AutoUpdateAppHint" TextWrapping="Wrap" Opacity="0.65" Margin="28,-8,0,0" />
+          <StackPanel x:Name="AppCheckRow" Orientation="Horizontal" Spacing="10" Margin="28,0,0,0">
+            <TextBlock Text="Check for a new version every" VerticalAlignment="Center" />
+            <NumericUpDown x:Name="AppCheckHours" Width="120" Minimum="1" Maximum="720" Increment="1" FormatString="0" AutomationProperties.Name="Hours between checks for a new version" />
+            <TextBlock Text="hours" VerticalAlignment="Center" Opacity="0.65" />
+          </StackPanel>
+
           <TextBlock Text="CLOSING" FontSize="12" FontWeight="SemiBold" Margin="0,10,0,0" />
           <TextBlock Text="Closing the window keeps syncing in the tray. To stop it, right-click the tray icon and choose Quit."
                      TextWrapping="Wrap" Opacity="0.65" />
@@ -76,16 +85,23 @@
             <NumericUpDown x:Name="DeleteLimit" Width="120" Minimum="0" Maximum="100000" Increment="10" FormatString="0" AutomationProperties.Name="Most files deleted without asking" />
             <TextBlock Text="files at once" VerticalAlignment="Center" Opacity="0.65" />
           </StackPanel>
-          <TextBlock Text="Deleted files go to Google Drive's trash either way. Asking catches accidents, like a drive that isn't plugged in."
+          <TextBlock Text="Deleted files go to the service's trash either way. Asking catches accidents, like a drive that isn't plugged in."
                      TextWrapping="Wrap" Opacity="0.65" Margin="0,-8,0,0" />
 
-          <TextBlock Text="FULL CHECK" FontSize="12" FontWeight="SemiBold" Margin="0,10,0,0" />
+          <TextBlock Text="FINDING CHANGES" FontSize="12" FontWeight="SemiBold" Margin="0,10,0,0" />
+          <CheckBox x:Name="WatchBox" Content="Send changes as they happen" />
+          <TextBlock Text="Off, nothing watches the folders: changes wait for the full check below, starting the app, or Sync now. Handy on a machine that's only a backup."
+                     TextWrapping="Wrap" Opacity="0.65" Margin="0,-8,0,0" />
           <StackPanel Orientation="Horizontal" Spacing="10">
             <TextBlock Text="Compare everything every" VerticalAlignment="Center" />
-            <NumericUpDown x:Name="FullScanMinutes" Width="120" Minimum="5" Maximum="1440" Increment="5" FormatString="0" AutomationProperties.Name="Minutes between full checks" />
-            <TextBlock Text="minutes" VerticalAlignment="Center" Opacity="0.65" />
+            <NumericUpDown x:Name="FullScanEvery" Width="120" Minimum="1" Maximum="999" Increment="1" FormatString="0" AutomationProperties.Name="Time between full checks" />
+            <ComboBox x:Name="FullScanUnit" MinWidth="110" AutomationProperties.Name="Unit for time between full checks">
+              <ComboBoxItem Content="minutes" />
+              <ComboBoxItem Content="hours" />
+              <ComboBoxItem Content="days" />
+            </ComboBox>
           </StackPanel>
-          <TextBlock Text="Changes are sent as they happen. This catches anything missed, such as changes made while the app was closed."
+          <TextBlock Text="Also runs every time the app starts. It catches anything the watcher missed, or everything if it's off. At least 5 minutes."
                      TextWrapping="Wrap" Opacity="0.65" Margin="0,-8,0,0" />
 
           <Grid ColumnDefinitions="*,Auto" Margin="0,10,0,0">

@@ -4,7 +4,7 @@ namespace BackupToGoogleDrive.Core;
 
 // Path is relative to the mirrored folder. Size, ModifiedTicks and Md5 describe the local file as it was uploaded.
 public sealed record SyncEntry(string Path, string DriveId, bool IsDirectory, long Size = 0, long ModifiedTicks = 0, string? Md5 = null);
-// What is already in Google Drive, so the mirror never has to list Google Drive to find out.
+// What is already in the cloud service, so the mirror never has to list it to find out.
 // Keys are upper-cased paths, so lookups ignore case like Windows does, past ASCII too.
 public sealed class SyncState : IDisposable
 {
@@ -40,7 +40,7 @@ public sealed class SyncState : IDisposable
             Command("INSERT OR REPLACE INTO roots (pair, drive_id) VALUES ($pair, $id)", ("$pair", pair), ("$id", driveId)).ExecuteNonQuery();
     }
 
-    // Forgets the folder and everything in it. Drive itself is not touched.
+    // Forgets the folder and everything in it. The service itself is not touched.
     public void Forget(string pair)
     {
         lock (_lock)

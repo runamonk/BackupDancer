@@ -74,6 +74,7 @@ public partial class MainWindow : Window
         foreach (var line in _sync.Log) _activity.Insert(0, line.ToString());
         BuildFolderRows();
         UpdatePauseButton();
+        InitializeAppUpdates();
     }
 
     internal async Task StartAsync()
@@ -514,13 +515,15 @@ public partial class MainWindow : Window
     private async Task OpenSettings(SettingsDialog.Tab tab)
     {
         var koofr = _sync.KoofrSignedIn;
-        var dialog = new SettingsDialog(_settings.Sync ?? new(), StartWithWindows.IsOn, _sync, SignIn, tab);
+        var dialog = new SettingsDialog(_settings.Sync ?? new(), StartWithWindows.IsOn, _settings.AutoUpdateApp, _settings.AppCheckHours, _sync, SignIn, tab);
         var result = await ShowOwnedDialogAsync<SettingsDialog.Result?>(dialog);
         // Koofr sign-in takes effect in the dialog, so its folders start or stop now, even on Cancel.
         var restart = _sync.KoofrSignedIn != koofr;
         if (result != null)
         {
             if (result.StartWithWindows != StartWithWindows.IsOn) StartWithWindows.Set(result.StartWithWindows);
+            if (result.AutoUpdateApp != _settings.AutoUpdateApp || result.AppCheckHours != _settings.AppCheckHours)
+                Save(_settings with { AutoUpdateApp = result.AutoUpdateApp, AppCheckHours = result.AppCheckHours });
             if (result.Sync != (_settings.Sync ?? new()))
             {
                 Save(_settings with { Sync = result.Sync });
