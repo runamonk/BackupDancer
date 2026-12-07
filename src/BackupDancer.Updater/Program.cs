@@ -7,17 +7,6 @@ using BackupDancer.Core;
 const uint OkCancel = 1, Warning = 0x30, Information = 0x40;
 const int ClickedOk = 1;
 
-// The release also ships this exe as BackupToGoogleDrive.exe, the app's old name. Copies from before
-// the rename start that after updating (as might an old sign-in entry), so it hands over to the new one.
-if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) is { } self && self.Equals("BackupToGoogleDrive", StringComparison.OrdinalIgnoreCase))
-{
-    var renamed = new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "BackupDancer.exe")) { UseShellExecute = true, WorkingDirectory = AppContext.BaseDirectory };
-    foreach (var arg in args) renamed.ArgumentList.Add(arg);
-    try { Process.Start(renamed); }
-    catch (Exception e) { MessageBoxW(0, "Backup Dancer could not be started.\n\n" + e.Message, "Backup Dancer", Warning); }
-    return 0;
-}
-
 var options = new Dictionary<string, string>();
 for (var i = 0; i + 1 < args.Length; i += 2) options[args[i]] = args[i + 1];
 if (!options.TryGetValue("--pid", out var pid) || !options.TryGetValue("--zip", out var zip) ||
