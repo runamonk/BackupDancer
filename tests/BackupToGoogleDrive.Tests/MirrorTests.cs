@@ -12,6 +12,7 @@ public abstract class MirrorTests : IDisposable
     private readonly string _root;
     private readonly SyncState _state;
     private readonly FakeDrive _drive;
+    private readonly bool _pathIds;
     private readonly FolderMirror _mirror;
     private readonly List<string> _log = [];
     private static readonly CancellationToken None = CancellationToken.None;
@@ -19,6 +20,7 @@ public abstract class MirrorTests : IDisposable
     protected MirrorTests(bool pathIds)
     {
         _drive = new FakeDrive(pathIds);
+        _pathIds = pathIds;
         _root = Path.Combine(_temp, "my.files");
         Directory.CreateDirectory(_root);
         _state = new SyncState(Path.Combine(_temp, "state.db"));
@@ -178,6 +180,38 @@ public abstract class MirrorTests : IDisposable
         Assert.Equal(2, _drive.Moves);
         Assert.Equal(["my.files/pictures/1.jpg", "my.files/pictures/2.jpg"], _drive.Tree().Keys.Order());
         Assert.Equal(["my.files", "my.files/pictures"], _drive.Folders());
+    }
+
+    // Koofr can list what's there, so files from an earlier backup (rclone, say) aren't sent again.
+    // Google can't, so there everything goes up.
+    [Fact]
+    public async Task FilesAlreadyInTheDriveAreNotUploadedAgain()
+    {
+        var folder = await _drive.CreateFolderAsync("my.files", null, None);
+        var docs = await _drive.CreateFolderAsync("docs", folder, None);
+        await _drive.UploadAsync(new MemoryStream("same"u8.ToArray()), "a.txt", folder, DateTime.UtcNow, null, None);
+        await _drive.UploadAsync(new MemoryStream("same"u8.ToArray()), "b.txt", docs, DateTime.UtcNow, null, None);
+        await _drive.UploadAsync(new MemoryStream("old!"u8.ToArray()), "c.txt", folder, DateTime.UtcNow, null, None);
+        _drive.Uploads = 0;
+        Write("a.txt", "same");
+        Write(@"docs\b.txt", "same");
+        Write("c.txt", "new!");
+        Write("d.txt", "d");
+        await Full();
+
+        // Same size as c.txt but different content, so the checksum catches it.
+        Assert.Equal(_pathIds ? 2 : 4, _drive.Uploads);
+        if (_pathIds)
+        {
+            Assert.Equal(new Dictionary<string, string> { ["my.files/a.txt"] = "same", ["my.files/docs/b.txt"] = "same", ["my.files/c.txt"] = "new!", ["my.files/d.txt"] = "d" },
+                _drive.Tree());
+            Assert.Contains(_log, l => l.Contains("2 files were already in"));
+        }
+
+        // From then on they're tracked like anything else.
+        Write("a.txt", "edit", minutesAgo: 5);
+        await Changed("a.txt");
+        Assert.Equal(1, _drive.Updates);
     }
 
     // Where IDs are paths, a folder rename changes every ID inside it.
@@ -386,6 +420,24 @@ public abstract class MirrorTests : IDisposable
         Assert.Equal(["ab", @"ab\y.txt", "c", @"c\x.txt"], _state.Under("p", "").Select(e => e.Path).Order());
         _state.Remove("p", "ab");
         Assert.Equal(["c", @"c\x.txt"], _state.Under("p", "").Select(e => e.Path).Order());
+    }
+
+    [Fact]
+    public async Task WithWatchingOffChangesWaitForAFullCheck()
+    {
+        Write("a.txt", "a");
+        using var mirror = Mirror(new MirrorOptions { Settle = TimeSpan.FromMilliseconds(200), Watch = false });
+        mirror.Start();
+        await WaitFor(() => mirror.Status.State == MirrorState.Idle);
+        Assert.True(_drive.Tree().ContainsKey("my.files/a.txt"));
+
+        Write("later.txt", "hello");
+        await Task.Delay(1000, TestContext.Current.CancellationToken);
+        Assert.False(_drive.Tree().ContainsKey("my.files/later.txt"));
+
+        mirror.SyncNow();
+        await WaitFor(() => _drive.Tree().ContainsKey("my.files/later.txt"));
+        await mirror.StopAsync();
     }
 
     [Fact]

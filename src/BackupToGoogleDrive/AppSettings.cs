@@ -6,7 +6,8 @@ namespace BackupToGoogleDrive;
 
 internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = null,
     int? WindowX = null, int? WindowY = null, double? WindowWidth = null, double? WindowHeight = null,
-    FolderPair[]? Folders = null, SyncSettings? Sync = null, bool Paused = false)
+    FolderPair[]? Folders = null, SyncSettings? Sync = null, bool Paused = false,
+    bool AutoUpdateApp = true, DateTime? AppCheckUtc = null, int AppCheckHours = 24, string? LastVersion = null)
 {
     public static string Folder { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BackupToGoogleDrive");
     private static string FilePath => Path.Combine(Folder, "settings.json");
@@ -32,12 +33,19 @@ internal sealed record FolderPair(string Id, string LocalPath, string DriveName,
 internal enum Destination { GoogleDrive, Koofr }
 
 // Null Excludes means the defaults, so new defaults reach people who never changed them.
-internal sealed record SyncSettings(string[]? Excludes = null, int DeleteLimit = 100, int FullScanMinutes = 60)
+// FullScanMinutes is the real interval; FullScanUnit is only how it's shown (2 days, not 2880 minutes).
+// Watch off means no file watchers: only the full check, starting up and Sync now find changes.
+internal sealed record SyncSettings(string[]? Excludes = null, int DeleteLimit = 100, int FullScanMinutes = 60,
+    CheckUnit FullScanUnit = CheckUnit.Minutes, bool Watch = true)
 {
     public MirrorOptions Options => new()
     {
         ExcludePatterns = Excludes ?? Core.Excludes.Defaults,
         DeleteLimit = DeleteLimit,
-        FullScanEvery = TimeSpan.FromMinutes(Math.Max(5, FullScanMinutes))
+        FullScanEvery = TimeSpan.FromMinutes(Math.Max(5, FullScanMinutes)),
+        Watch = Watch
     };
 }
+
+[JsonConverter(typeof(JsonStringEnumConverter<CheckUnit>))]
+internal enum CheckUnit { Minutes, Hours, Days }

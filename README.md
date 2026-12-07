@@ -11,6 +11,12 @@ open them. Each folder can go to Google Drive or to [Koofr](https://koofr.eu) in
 
 C# / .NET 10 and Avalonia, with the same look, themes and settings layout as Brain Pending.
 
+## Install
+
+Download the latest `BackupToGoogleDrive-x.y.z-win-x64.zip` from [Releases](../../releases), unzip it
+anywhere, and run `BackupToGoogleDrive.exe`. Nothing else is needed. It updates itself from then on
+(**Settings → General → Updates to this app**), never in the middle of an upload.
+
 ## Setting up Google (once)
 
 Google doesn't let an app sign in to Drive without an OAuth client of your own. It's free and takes
@@ -53,6 +59,14 @@ publish.cmd   # self-contained build into C:\my.files\Tools\BackupToGoogleDrive
 
 `--tray` starts it hidden in the tray; **Start when I sign in to Windows** in Settings uses that.
 
+Local builds (including `publish.cmd`) are version `0.0.0-dev` and never update themselves.
+
+## Release
+
+Push a tag such as `v1.2.3`. The Build workflow tests, publishes, zips and creates the GitHub release,
+and installed copies pick it up within 24 hours (Settings → General sets how often they look). A tag
+with a dash, such as `v1.2.3-test`, makes a pre-release, which the app never installs.
+
 ## How it behaves
 
 - **Each folder goes where you say in Google Drive**, such as `Backups/Laptop/my.files`, or straight
@@ -62,32 +76,36 @@ publish.cmd   # self-contained build into C:\my.files\Tools\BackupToGoogleDrive
   not by path.
 - **Koofr works the same way**, with two differences. Koofr finds things by path, so move or rename
   the destination with **Edit…** in the app, not on Koofr's website: there it looks deleted and is
-  uploaded again. And folders already there under that name are used as they are, whoever made them.
+  uploaded again. And what's already there is used as it is, whoever put it there: folders, and files
+  with the same name, size and checksum (from an earlier rclone backup, say) aren't uploaded again.
+  Files in Koofr that aren't on this computer are left alone.
   Switching a folder between Google Drive and Koofr in **Edit…** uploads it all to the new one and
   leaves the old copy alone.
 - **Pick which subfolders go**, in a tree of checkboxes when adding or editing a folder. Unchecking a
   folder leaves out everything in it; checking one folder inside an unchecked one brings back just that
   branch. New subfolders are included until you uncheck them. Unchecking something already uploaded
-  deletes it from Drive (to the trash; big deletes wait for you), and checking it again uploads it.
-- **Edit… changes a folder later** (in the folder's **⋯** menu). A new place in Drive moves what's
-  already there instead of uploading it again. A different folder on this computer makes Drive match
-  the new one, so anything not in it is deleted from Drive (big deletes still wait for you).
+  deletes it from the service (to the trash; big deletes wait for you), and checking it again uploads it.
+- **Edit… changes a folder later** (in the folder's **⋯** menu). A new place in the service moves
+  what's already there instead of uploading it again. A different folder on this computer makes the
+  service match the new one, so anything not in it is deleted there (big deletes still wait for you).
 - **Progress shows as it goes:** a bar per folder with folders to create, then files and bytes to
   send, and roughly how long is left; the same in the status bar and the tray icon's tooltip. The
   estimate counts each file or folder as about a megabyte's worth of time on top of its size, so it's
   sensible for big files and for piles of small ones.
 - **Changes go out as they happen.** A file watcher notices changes, waits for the folder to be quiet
-  for a few seconds, then sends them. The whole folder is also compared every hour (configurable), and
-  on every start, to catch anything the watcher missed or that changed while the app was closed.
-- **Renames and moves are moves in Drive, not uploads**, including whole folders and files moved
+  for a few seconds, then sends them. The whole folder is also compared on every start and every hour
+  (any number of minutes, hours or days in **Settings → Sync**), to catch anything the watcher missed
+  or that changed while the app was closed. Turn off **Send changes as they happen** there and only
+  those checks (and **Sync now**) find changes, which suits a machine that's only a backup.
+- **Renames and moves are moves in the service, not uploads**, including whole folders and files moved
   while the app was closed (matched by size, time and checksum).
-- **Deletes go to Drive's trash**, never straight to deletion, so you have 30 days to change your mind.
+- **Deletes go to the service's trash**, never straight to deletion, so you can change your mind (Google keeps them 30 days).
 - **Big deletes wait for you.** More than 100 files at once (configurable) shows **Allow deletes** on
   that folder instead. A folder that suddenly turns up empty always waits, because that's usually an
-  unplugged drive, not a cleanup. If the folder itself goes missing, nothing changes in Drive.
+  unplugged drive, not a cleanup. If the folder itself goes missing, nothing changes in the service.
 - **Files still being written, or locked by another program, wait** and are tried again shortly.
   Renaming or deleting a file while it uploads is fine; the next pass catches up.
-- **Files Drive refuses** are skipped and logged; the rest carry on, and they're tried again at the
+- **Files the service refuses** are skipped and logged; the rest carry on, and they're tried again at the
   next full check.
 - **Skipped by default:** Syncthing's own files (`.stfolder`, `.stignore`, `.stversions`), its
   half-downloaded temp files, its `*.sync-conflict-*` copies, and `desktop.ini`, `Thumbs.db` and
@@ -105,15 +123,16 @@ it running; **Quit** is in the tray icon's menu.
 
 ## Things to know
 
-- **It's one way.** If you edit a file in Drive on your phone, the next local change to that file
-  overwrites it. Files deleted in Drive are uploaded again the next time they change locally. If the
-  whole folder is deleted or trashed in Drive, it's uploaded again from scratch.
-- **Drive allows duplicate names.** If you remove a folder from the app and add it back to the same
+- **It's one way.** If you edit a file in Google Drive or Koofr on your phone, the next local change to that file
+  overwrites it. Files deleted there are uploaded again the next time they change locally. If the
+  whole folder is deleted or trashed there, it's uploaded again from scratch.
+- **Google Drive allows duplicate names.** If you remove a folder from the app and add it back to the same
   place, everything is uploaded again next to the old copies. Delete the old one in Drive first, or
   pick a new place.
-- **Run it on one computer only.** Syncthing gives every computer the same folder; two copies of this
-  app would both upload the same changes.
-- **The first upload takes a while.** Files go one at a time to stay inside Drive's rate limits.
+- **Send each folder to each place from one computer only.** Syncthing gives every computer the same
+  folder; two copies of this app sending it to the same place would both upload the same changes. One
+  computer to Google Drive and another to Koofr is fine.
+- **The first upload takes a while.** Files go one at a time to stay inside the service's rate limits.
   After that only changes are sent.
 - Links and junctions inside a folder are skipped, not followed.
 
@@ -126,7 +145,7 @@ spread them around):
 | --- | --- |
 | `settings.json` | Folders, sync options, theme, window position |
 | `themes.json` | Color themes, same format as Brain Pending's |
-| `state.db` | What's already in Drive (SQLite). Delete it and the next pass uploads everything again |
+| `state.db` | What's already uploaded (SQLite). Delete it and the next pass uploads everything again |
 | `auth\client.dat` | Your OAuth client file, encrypted for your Windows account |
 | `auth\token-*.dat` | The sign-in token, encrypted the same way |
 | `auth\koofr.dat` | Your Koofr email and app password, encrypted the same way |

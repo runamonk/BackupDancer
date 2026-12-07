@@ -120,7 +120,7 @@ internal sealed class SyncService : IAsyncDisposable
     // For changes made straight on Account, such as loading a client file.
     public void NotifyAccountChanged() => AccountChanged?.Invoke();
 
-    // Drive keeps the files; this computer just stops tracking them.
+    // The service keeps the files; this computer just stops tracking them.
     public void Forget(string pairId) => _state.Forget(pairId);
 
     // Moves what's already uploaded to the new place. Stops syncing first; the caller starts it again.
@@ -133,7 +133,7 @@ internal sealed class SyncService : IAsyncDisposable
         Write(_names.GetValueOrDefault(pair.Id, ""), $"Moved to {(to.Length == 0 ? "the top" : to)} in {drive.Name}");
     }
 
-    private void Write(string folder, string text)
+    internal void Write(string folder, string text)
     {
         var line = new LogLine(DateTime.Now, folder, text);
         lock (_logLock)

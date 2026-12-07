@@ -41,8 +41,10 @@ public sealed record MirrorOptions
     public TimeSpan Settle { get; init; } = TimeSpan.FromSeconds(3);
     // The watcher can miss things, so the whole folder is compared this often anyway.
     public TimeSpan FullScanEvery { get; init; } = TimeSpan.FromHours(1);
+    // Off: no watcher, so changes are only found by full checks (and SyncNow).
+    public bool Watch { get; init; } = true;
     // Subfolders unchecked in the tree, relative to the folder. Left out like excludes, so anything
-    // already uploaded from them is deleted from Drive.
+    // already uploaded from them is deleted from the service.
     public IReadOnlyCollection<string> SkippedFolders { get; init; } = [];
 }
 
@@ -236,7 +238,7 @@ public sealed class FolderMirror : IDisposable
         _rootId = id;
     }
 
-    // A path such as Backups/Laptop/my.files; empty is the top of My Drive. Folders that already
+    // A path such as Backups/Laptop/my.files; empty is the top of the service. Folders that already
     // exist on the way are used as they are.
     private static async Task<string> DestinationIdAsync(IDriveClient drive, string path, CancellationToken cancel)
     {
@@ -247,7 +249,7 @@ public sealed class FolderMirror : IDisposable
 
     private static string[] Segments(string path) => path.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
-    // Points a folder somewhere else in Drive by moving what's already there, not uploading it again.
+    // Points a folder somewhere else in the service by moving what's already there, not uploading it again.
     // Call it with the mirror stopped. Nothing to do if the folder hasn't been uploaded yet.
     public static async Task MoveDestinationAsync(string pairId, string to, IDriveClient drive, SyncState state, CancellationToken cancel)
     {
@@ -264,7 +266,7 @@ public sealed class FolderMirror : IDisposable
             state.SetRoot(pairId, moved);
             return;
         }
-        // To or from the top of My Drive there's no folder to move, so what's in it moves piece by piece.
+        // To or from the top of the service there's no folder to move, so what's in it moves piece by piece.
         // If this stops halfway, doing it again finishes the job.
         var target = await DestinationIdAsync(drive, to, cancel);
         if (target == rootId) return;
@@ -281,7 +283,7 @@ public sealed class FolderMirror : IDisposable
         state.SetRoot(pairId, target);
     }
 
-    // A rename the watcher saw: one Drive call, even for a whole folder.
+    // A rename the watcher saw: one call to the service, even for a whole folder.
     private async Task<bool> TryRenameAsync(string from, string to, CancellationToken cancel)
     {
         if (_excludes.IsExcluded(to) || IsSkipped(to)) return false;
@@ -384,6 +386,8 @@ public sealed class FolderMirror : IDisposable
             catch (DriveItemMissingException) { _state.Remove(_pair, entry.Path); }
         }
 
+        var listings = new Dictionary<string, Dictionary<string, DriveListing>?>(PathRules.Comparer);
+        var found = 0;
         foreach (var file in local.Values.Where(l => !l.IsDirectory).OrderBy(l => l.Path, StringComparer.OrdinalIgnoreCase))
         {
             cancel.ThrowIfCancellationRequested();
@@ -412,11 +416,16 @@ public sealed class FolderMirror : IDisposable
             else
             {
                 // Tried again on the next full check, in case it was fixed.
-                try { if (!await SendFileAsync(file.Path, entry, file.Size, cancel)) busy.Add(file.Path); }
+                try
+                {
+                    if (entry == null && full && await AlreadyThereAsync(file, listings, cancel)) found++;
+                    else if (!await SendFileAsync(file.Path, entry, file.Size, cancel)) busy.Add(file.Path);
+                }
                 catch (DriveRejectedException e) { Log($"Skipped {file.Path}: {e.Message}"); }
             }
             FileDone(file.Size);
         }
+        if (found > 0) Log($"{found:N0} {(found == 1 ? "file was" : "files were")} already in {_drive.Name}, so not uploaded again");
 
         var deletes = known.Values.Where(e => !local.ContainsKey(e.Path) && !IsUnder(e.Path, unreadable)).OrderBy(e => e.Path.Length).ToList();
         var deletedFiles = deletes.Count(e => !e.IsDirectory);
@@ -445,6 +454,37 @@ public sealed class FolderMirror : IDisposable
     }
 
     private long _sentBefore;
+
+    // A file already in the drive with the same name and content, say from rclone, is recorded as
+    // uploaded instead of being sent again. Each folder is listed once a pass. Google can't list, so
+    // this never matches there.
+    private async Task<bool> AlreadyThereAsync(LocalItem file, Dictionary<string, Dictionary<string, DriveListing>?> listings, CancellationToken cancel)
+    {
+        var parent = Parent(file.Path);
+        if (!listings.TryGetValue(parent, out var listing))
+        {
+            try
+            {
+                listing = (await _drive.ListAsync(await FolderIdAsync(parent, cancel), cancel))?
+                    .Where(l => !l.IsFolder && l.Md5 != null).DistinctBy(l => l.Name).ToDictionary(l => l.Name, StringComparer.Ordinal);
+            }
+            // The upload that follows sorts these out.
+            catch (Exception e) when (e is DriveItemMissingException or DriveRejectedException) { listing = null; }
+            listings[parent] = listing;
+        }
+        var name = Path.GetFileName(file.Path);
+        if (listing?.GetValueOrDefault(name) is not { } there || there.Size != file.Size) return false;
+        SetStatus(MirrorState.Syncing, "Checking " + name);
+        try
+        {
+            await using var stream = OpenRead(file.Path);
+            var info = new FileInfo(Path.Combine(_root, file.Path));
+            if (await Md5Async(stream, cancel) != there.Md5) return false;
+            _state.Put(_pair, new SyncEntry(file.Path, there.Id, false, info.Length, info.LastWriteTimeUtc.Ticks, there.Md5));
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
 
     private void FolderDone()
     {
@@ -628,7 +668,7 @@ public sealed class FolderMirror : IDisposable
 
     private void StartWatcher()
     {
-        if (_watcher != null && !_watcherBroken) return;
+        if (!_options.Watch || _watcher != null && !_watcherBroken) return;
         StopWatcher();
         _watcherBroken = false;
         var watcher = new FileSystemWatcher(_root)

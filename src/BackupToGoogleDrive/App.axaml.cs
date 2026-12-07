@@ -33,7 +33,7 @@ public partial class App : Application
             _window.OverallChanged += UpdateTray;
             BuildTray();
             // Lives in the tray; opening it again (or clicking the icon) shows the window.
-            if (!Program.StartInTray && _window.NeedsSetup) _window.Show();
+            if (Program.StartShown || !Program.StartInTray && _window.NeedsSetup) _window.Show();
             _ = _window.StartAsync();
         }
         base.OnFrameworkInitializationCompleted();

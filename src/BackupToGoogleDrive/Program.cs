@@ -13,11 +13,14 @@ class Program
     // It always starts hidden once it's set up. --tray (how Windows starts it at sign-in) keeps it
     // hidden even when it isn't, so a signed-out app doesn't pop up at every sign-in.
     public static bool StartInTray { get; private set; }
+    // --show is how the updater restarts it when its window was open.
+    public static bool StartShown { get; private set; }
 
     [STAThread]
     public static void Main(string[] args)
     {
         StartInTray = args.Contains("--tray", StringComparer.OrdinalIgnoreCase);
+        StartShown = args.Contains("--show", StringComparer.OrdinalIgnoreCase);
         // Two copies would both send the same changes, so there is only ever one.
         using var running = new Mutex(false, InstanceName, out var first);
         if (!first)

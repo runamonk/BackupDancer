@@ -17,7 +17,7 @@
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="16">
         <StackPanel Spacing="4">
           <TextBlock Text="Folders" FontSize="23" FontWeight="SemiBold" />
-          <TextBlock Text="Each folder is copied one way into Google Drive. New files, changes, renames and deletes follow it there."
+          <TextBlock Text="Each folder is copied one way into Google Drive or Koofr. New files, changes, renames and deletes follow it there."
                      TextWrapping="Wrap" Opacity="0.65" />
         </StackPanel>
         <Button Grid.Column="1" Classes="action primary" Content="Add folder…" VerticalAlignment="Top" Click="AddFolder_Click" />
@@ -44,6 +44,10 @@
           <Button x:Name="PauseButton" Classes="quiet" Width="30" Height="30" Padding="5" ToolTip.Tip="Pause syncing" AutomationProperties.Name="Pause syncing" Click="Pause_Click">
             <Path x:Name="PauseIcon" Width="20" Height="20" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5"
                   Data="M 7,4 L 7,16 M 13,4 L 13,16" />
+          </Button>
+          <Button x:Name="AppUpdateButton" Classes="quiet" Width="30" Height="30" Padding="5" AutomationProperties.Name="Update this app" Click="AppUpdate_Click">
+            <Path Width="20" Height="20" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5"
+                  Data="M 10,15 L 10,3 M 5,8 L 10,3 L 15,8 M 3,18 L 17,18" />
           </Button>
           <Button x:Name="SettingsButton" Classes="quiet" Width="30" Height="30" Padding="5" ToolTip.Tip="Settings" AutomationProperties.Name="Settings" Click="Settings_Click">
             <Path Width="20" Height="20" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5"

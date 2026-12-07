@@ -13,7 +13,12 @@ public sealed class KoofrAccount(string folder)
     // Null when nobody has signed in, or the file came from another user or computer.
     public KoofrLogin? Load()
     {
-        try { return JsonSerializer.Deserialize<KoofrLogin>(GoogleAccount.Unprotect(File.ReadAllBytes(LoginFile))); }
+        try
+        {
+            // Older files spelled the keys in lower case.
+            var login = JsonSerializer.Deserialize<KoofrLogin>(GoogleAccount.Unprotect(File.ReadAllBytes(LoginFile)), new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            return login is { Email.Length: > 0, Password.Length: > 0 } ? login : null;
+        }
         catch (Exception e) when (e is IOException or CryptographicException or JsonException) { return null; }
     }
 

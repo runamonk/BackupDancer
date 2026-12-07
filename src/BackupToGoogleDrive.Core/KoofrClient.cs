@@ -96,6 +96,23 @@ public sealed class KoofrClient(KoofrAccount account) : IDriveClient
         using var _ = await SendAsync(mount => new HttpRequestMessage(HttpMethod.Delete, Files(mount, "remove", id)), null, cancel);
     }
 
+    public async Task<IReadOnlyList<DriveListing>?> ListAsync(string folderId, CancellationToken cancel)
+    {
+        var folder = PathOf(folderId);
+        using var response = await SendAsync(mount => new HttpRequestMessage(HttpMethod.Get, Files(mount, "list", folder)), folderId, cancel);
+        if (response.StatusCode == HttpStatusCode.BadRequest) throw new DriveRejectedException(await ErrorAsync(response, cancel));
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancel));
+        var list = new List<DriveListing>();
+        if (Property(json.RootElement, "files") is not { ValueKind: JsonValueKind.Array } files) return list;
+        foreach (var file in files.EnumerateArray())
+        {
+            if (Property(file, "name")?.GetString() is not { Length: > 0 } name) continue;
+            list.Add(new DriveListing(Child(folder, name), name, Property(file, "type")?.GetString() == "dir",
+                Property(file, "size")?.GetInt64() ?? 0, Property(file, "hash")?.GetString()?.ToLowerInvariant()));
+        }
+        return list;
+    }
+
     public async Task<bool> ExistsAsync(string id, CancellationToken cancel) => id == IDriveClient.Top || await InfoAsync(id, cancel) != null;
 
     // Null when there's nothing at that path.

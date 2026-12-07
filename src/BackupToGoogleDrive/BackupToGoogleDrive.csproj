@@ -9,6 +9,7 @@
     <AssemblyTitle>Backup to Google Drive</AssemblyTitle>
     <Product>Backup to Google Drive</Product>
     <Description>Mirrors local folders into Google Drive, one way.</Description>
+    <!-- Release builds get the tag's version from CI; anything else is a dev build that never updates. -->
     <Version>0.0.0-dev</Version>
   </PropertyGroup>
 

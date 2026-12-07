@@ -83,6 +83,8 @@ public sealed class GoogleDriveClient(DriveService service) : IDriveClient
 
     public string Name => "Google Drive";
 
+    public Task<IReadOnlyList<DriveListing>?> ListAsync(string folderId, CancellationToken cancel) => Task.FromResult<IReadOnlyList<DriveListing>?>(null);
+
     public async Task<string> MoveAsync(string id, string name, string parentId, CancellationToken cancel)
     {
         var get = service.Files.Get(id);
