@@ -1,6 +1,6 @@
 # Backup Dancer
 
-![App icon](src/BackupDancer/Assets/BackupDancer.png)
+![Backup Dancer: copies your folders to Google Drive or Koofr](docs/banner.png)
 
 **One-way mirror from local folders into Google Drive or Koofr, from the system tray.**
 
@@ -9,8 +9,10 @@ Google Drive as it changes, including renames and deletes. You don't need a loca
 Drive. Your phone and tablet then see the files in the Google Drive app and download them when you
 open them. Each folder can go to Google Drive or to [Koofr](https://koofr.eu) instead.
 
-It does the moves in the background while you're on stage. It was called *Backup to Google Drive*
-until 1.1.0; copies of that update to this by themselves, settings and sign-ins included.
+It was called *Backup to Google Drive* until 1.1.0; copies of that update to this by themselves,
+settings and sign-ins included.
+
+![The main window: two folders uploading with time left, one up to date](docs/screenshot.png)
 
 C# / .NET 10 and Avalonia, with the same look, themes and settings layout as Brain Pending.
 

@@ -18,24 +18,29 @@ $r = 56
 $tile.AddArc(8, 8, $r, $r, 180, 90); $tile.AddArc(248 - $r, 8, $r, $r, 270, 90)
 $tile.AddArc(248 - $r, 248 - $r, $r, $r, 0, 90); $tile.AddArc(8, 248 - $r, $r, $r, 90, 90)
 $tile.CloseFigure()
-$teal = Brush '#2E7D6B'
-$graphics.FillPath($teal, $tile)
+$purple = Brush '#7B3FA0'
+$graphics.FillPath($purple, $tile)
 
-# A cloud: three puffs on a flat base. Big shapes so it still reads at 16px.
+# The backup dancer: lifting your stuff into the cloud, one leg kicked out mid-move.
+# Thick strokes and a big head so the figure still reads at 16px.
 $white = Brush '#FFFFFF'
-$graphics.FillEllipse($white, 40, 104, 76, 76)
-$graphics.FillEllipse($white, 84, 62, 100, 100)
-$graphics.FillEllipse($white, 140, 104, 76, 76)
-$graphics.FillRectangle($white, 78, 136, 104, 44)
-
-# Arrow up into the cloud: one way, toward Drive.
-$arrow = [Drawing.Drawing2D.GraphicsPath]::new()
-$arrow.AddPolygon([Drawing.PointF[]]@(
-    [Drawing.PointF]::new(128, 92), [Drawing.PointF]::new(164, 130), [Drawing.PointF]::new(142, 130),
-    [Drawing.PointF]::new(142, 172), [Drawing.PointF]::new(114, 172), [Drawing.PointF]::new(114, 130),
-    [Drawing.PointF]::new(92, 130)))
-$graphics.FillPath($teal, $arrow)
-$tile.Dispose(); $arrow.Dispose(); $teal.Dispose(); $white.Dispose()
+$graphics.FillEllipse($white, 48, 26, 66, 66)
+$graphics.FillEllipse($white, 86, 8, 86, 86)
+$graphics.FillEllipse($white, 144, 26, 66, 66)
+$graphics.FillRectangle($white, 80, 60, 100, 34)
+$pen = [Drawing.Pen]::new([Drawing.Color]::White, 18)
+$pen.StartCap = 'Round'; $pen.EndCap = 'Round'; $pen.LineJoin = 'Round'
+function Limb([float[]]$xy) {
+    $points = for ($i = 0; $i -lt $xy.Count; $i += 2) { [Drawing.PointF]::new($xy[$i], $xy[$i + 1]) }
+    $graphics.DrawLines($pen, [Drawing.PointF[]]$points)
+}
+$graphics.FillEllipse($white, 110, 102, 34, 34)
+Limb 88, 92, 98, 132, 124, 146      # arms up to the cloud
+Limb 168, 92, 158, 132, 132, 146
+Limb 128, 142, 124, 184             # body
+Limb 124, 184, 100, 206, 104, 232   # standing leg
+Limb 124, 184, 156, 198, 188, 182   # kick
+$tile.Dispose(); $pen.Dispose(); $purple.Dispose(); $white.Dispose()
 $graphics.Dispose()
 
 $sizes = @(16, 20, 24, 28, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 128, 256)

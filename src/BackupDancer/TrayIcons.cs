@@ -52,7 +52,7 @@ internal sealed class TrayIcons
         return new WindowIcon(png);
     }
 
-    // A white ring around every badge, so it stands out from the green tile.
+    // A white ring around every badge, so it stands out from the tile.
     private static void Disc(DrawingContext context, Color color) =>
         context.DrawEllipse(new SolidColorBrush(color), new Pen(Brushes.White, 3), Center, Radius, Radius);
 
