@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\BackupDancer.Core\BackupDancer.Core.csproj" />
+    <ProjectReference Include="..\..\src\BackupDancer\BackupDancer.csproj" />
   </ItemGroup>
 
 </Project>

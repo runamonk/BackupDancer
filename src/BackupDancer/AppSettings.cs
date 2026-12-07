@@ -15,6 +15,11 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
     // across on the first start; if that can't happen, the old folder is used as it is.
     private static string DataFolder()
     {
+#if DEBUG
+        // Debug builds can be pointed at a throwaway folder, so trying things never touches the real
+        // settings, sign-ins and state (or moves the old folder).
+        if (Environment.GetEnvironmentVariable("BACKUPDANCER_DATA") is { Length: > 0 } scratch) return scratch;
+#endif
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var folder = Path.Combine(local, "BackupDancer");
         var old = Path.Combine(local, "BackupToGoogleDrive");
@@ -54,6 +59,8 @@ internal sealed record SyncSettings(string[]? Excludes = null, int DeleteLimit =
     CheckUnit FullScanUnit = CheckUnit.Minutes, bool Watch = true,
     bool Scheduled = false, DayOfWeek? FullScanDay = null, int FullScanAt = 2 * 60)
 {
+    // Worked out from the settings, never saved with them.
+    [JsonIgnore]
     public MirrorOptions Options => new()
     {
         ExcludePatterns = Excludes ?? Core.Excludes.Defaults,
