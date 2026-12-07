@@ -5,7 +5,7 @@
       "label": "build",
       "type": "process",
       "command": "dotnet",
-      "args": ["build", "${workspaceFolder}/src/BackupToGoogleDrive/BackupToGoogleDrive.csproj"],
+      "args": ["build", "${workspaceFolder}/src/BackupDancer/BackupDancer.csproj"],
       "problemMatcher": "$msCompile",
       "group": { "kind": "build", "isDefault": true }
     },
@@ -13,14 +13,14 @@
       "label": "test",
       "type": "process",
       "command": "dotnet",
-      "args": ["test", "${workspaceFolder}/BackupToGoogleDrive.slnx"],
+      "args": ["test", "${workspaceFolder}/BackupDancer.slnx"],
       "problemMatcher": "$msCompile"
     },
     {
       "label": "publish portable Windows app",
       "type": "process",
       "command": "dotnet",
-      "args": ["publish", "${workspaceFolder}/src/BackupToGoogleDrive/BackupToGoogleDrive.csproj", "-c", "Release", "-r", "win-x64", "--self-contained", "true", "-o", "${workspaceFolder}/artifacts/BackupToGoogleDrive"],
+      "args": ["publish", "${workspaceFolder}/src/BackupDancer/BackupDancer.csproj", "-c", "Release", "-r", "win-x64", "--self-contained", "true", "-o", "${workspaceFolder}/artifacts/BackupDancer"],
       "problemMatcher": "$msCompile"
     }
   ]
