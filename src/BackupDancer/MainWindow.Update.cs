@@ -29,6 +29,11 @@ public partial class MainWindow
         // Left over from the last update. The updater may still be exiting, so this is best effort.
         try { if (Directory.Exists(UpdateFolder)) Directory.Delete(UpdateFolder, true); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        // Updates only replace what the zip holds, so files from before the rename stay behind.
+        if (Version.TryParse(AppVersion, out _))
+            foreach (var old in Directory.GetFiles(AppContext.BaseDirectory, "BackupToGoogleDrive*"))
+                try { File.Delete(old); }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         // It lives in the tray for weeks, so it looks at the clock every 10 minutes; GitHub is only asked
         // once AppCheckHours have passed since the last time.
         _appUpdateTimer.Tick += async (_, _) => await AutoUpdateApp();

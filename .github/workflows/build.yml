@@ -37,9 +37,6 @@ jobs:
         run: |
           dotnet publish src/BackupDancer.Updater -c Release -p:Version=${{ env.VERSION }} -o artifacts/updater
           Copy-Item artifacts/updater/BackupDancer.Updater.exe artifacts/BackupDancer/
-          # Under the app's old name too: copies from before the rename restart that after updating,
-          # and it hands over to BackupDancer.exe.
-          Copy-Item artifacts/updater/BackupDancer.Updater.exe artifacts/BackupDancer/BackupToGoogleDrive.exe
 
       - name: Zip
         shell: pwsh

@@ -9,8 +9,7 @@ Google Drive as it changes, including renames and deletes. You don't need a loca
 Drive. Your phone and tablet then see the files in the Google Drive app and download them when you
 open them. Each folder can go to Google Drive or to [Koofr](https://koofr.eu) instead.
 
-It was called *Backup to Google Drive* until 1.1.0; copies of that update to this by themselves,
-settings and sign-ins included.
+It was called *Backup to Google Drive* until 1.1.0; settings and sign-ins carry over by themselves.
 
 ![The main window: two folders uploading with time left, one up to date](docs/screenshot.png)
 
