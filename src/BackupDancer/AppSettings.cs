@@ -55,16 +55,17 @@ internal enum Destination { GoogleDrive, Koofr }
 // Scheduled instead runs it at FullScanAt (minutes after midnight, local time) on FullScanDay, or every
 // day when that's null.
 // Watch off means no file watchers: only the full check, starting up and Sync now find changes.
+// AskBeforeDeletes off lets any number of deletes through; a folder that turns up empty still waits.
 internal sealed record SyncSettings(string[]? Excludes = null, int DeleteLimit = 100, int FullScanMinutes = 60,
     CheckUnit FullScanUnit = CheckUnit.Minutes, bool Watch = true,
-    bool Scheduled = false, DayOfWeek? FullScanDay = null, int FullScanAt = 2 * 60)
+    bool Scheduled = false, DayOfWeek? FullScanDay = null, int FullScanAt = 2 * 60, bool AskBeforeDeletes = true)
 {
     // Worked out from the settings, never saved with them.
     [JsonIgnore]
     public MirrorOptions Options => new()
     {
         ExcludePatterns = Excludes ?? Core.Excludes.Defaults,
-        DeleteLimit = DeleteLimit,
+        DeleteLimit = AskBeforeDeletes ? DeleteLimit : int.MaxValue,
         FullScanEvery = TimeSpan.FromMinutes(Math.Max(5, FullScanMinutes)),
         Watch = Watch,
         NextFullScan = Scheduled ? now => NextScheduled(now.ToLocalTime()).ToUniversalTime() : null

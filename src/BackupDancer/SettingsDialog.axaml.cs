@@ -34,6 +34,9 @@ public partial class SettingsDialog : Window
         _original = sync;
         StartWithWindowsBox.IsChecked = startWithWindows;
         DeleteLimit.Value = sync.DeleteLimit;
+        AskBeforeDeletesBox.IsChecked = sync.AskBeforeDeletes;
+        DeleteLimit.IsEnabled = sync.AskBeforeDeletes;
+        AskBeforeDeletesBox.IsCheckedChanged += (_, _) => DeleteLimit.IsEnabled = AskBeforeDeletesBox.IsChecked == true;
         WatchBox.IsChecked = sync.Watch;
         // Shown in the unit it was entered in, as long as it still divides evenly.
         var unit = sync.FullScanMinutes % Minutes(sync.FullScanUnit) == 0 ? sync.FullScanUnit : CheckUnit.Minutes;
@@ -167,6 +170,7 @@ public partial class SettingsDialog : Window
             // Saved as null while they match the defaults, so later default changes still apply.
             Excludes = excludes.SequenceEqual(Excludes.Defaults) ? null : excludes,
             DeleteLimit = (int)(DeleteLimit.Value ?? 100),
+            AskBeforeDeletes = AskBeforeDeletesBox.IsChecked == true,
             FullScanMinutes = Math.Max(5, (int)(FullScanEvery.Value ?? 1) * Minutes((CheckUnit)FullScanUnit.SelectedIndex)),
             FullScanUnit = (CheckUnit)FullScanUnit.SelectedIndex,
             Watch = WatchBox.IsChecked == true
