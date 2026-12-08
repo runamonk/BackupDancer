@@ -105,8 +105,8 @@ with a dash, such as `v1.2.3-test`, makes a pre-release, which the app never ins
 - **Renames and moves are moves in the service, not uploads**, including whole folders and files moved
   while the app was closed (matched by size, time and checksum).
 - **Deletes go to the service's trash**, never straight to deletion, so you can change your mind (Google keeps them 30 days).
-- **Big deletes wait for you.** More than 100 files at once (configurable) shows **Allow deletes** on
-  that folder instead. A folder that suddenly turns up empty always waits, because that's usually an
+- **Big deletes wait for you.** More than 100 files at once (configurable, or turned off in
+  **Settings → Sync**) shows **Allow deletes** on that folder instead. A folder that suddenly turns up empty always waits, because that's usually an
   unplugged drive, not a cleanup. If the folder itself goes missing, nothing changes in the service.
 - **Files still being written, or locked by another program, wait** and are tried again shortly.
   Renaming or deleting a file while it uploads is fine; the next pass catches up.
