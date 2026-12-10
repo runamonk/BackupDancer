@@ -47,7 +47,7 @@
           </Button>
           <Button x:Name="AppUpdateButton" Classes="quiet" Width="30" Height="30" Padding="5" AutomationProperties.Name="Update this app" Click="AppUpdate_Click">
             <Path Width="20" Height="20" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5"
-                  Data="M 10,15 L 10,3 M 5,8 L 10,3 L 15,8 M 3,18 L 17,18" />
+                  Data="M 17,10 A 7,7 0 1 1 14.95,5.05 M 11,5.05 L 14.95,5.05 L 14.95,1.1" />
           </Button>
           <Button x:Name="SettingsButton" Classes="quiet" Width="30" Height="30" Padding="5" ToolTip.Tip="Settings" AutomationProperties.Name="Settings" Click="Settings_Click">
             <Path Width="20" Height="20" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.5"
