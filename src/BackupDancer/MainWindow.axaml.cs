@@ -46,7 +46,7 @@ public partial class MainWindow : Window
         _sync = sync;
         ActivityList.ItemsSource = _activity;
         string? themeError = null;
-        try { _themes.Reload(); }
+        try { _themes.Reload(_settings.ColorTheme); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
         { themeError = "themes.json could not be read, so the built-in themes are used. " + e.Message; }
         ApplyTheme();
@@ -582,7 +582,7 @@ public partial class MainWindow : Window
         var reload = new MenuItem { Header = "Reload themes" };
         reload.Click += async (_, _) => await Run(() =>
         {
-            _themes.Reload();
+            _themes.Reload(_settings.ColorTheme);
             ApplyTheme();
             return Task.CompletedTask;
         });
