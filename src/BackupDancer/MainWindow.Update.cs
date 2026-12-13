@@ -45,7 +45,9 @@ public partial class MainWindow
         if (_settings.LastVersion != AppVersion) Save(_settings with { LastVersion = AppVersion });
     }
 
-    private async void AppUpdate_Click(object? sender, RoutedEventArgs e) => await Run(() => CheckForAppUpdate(automatic: false));
+    private async void AppUpdate_Click(object? sender, RoutedEventArgs e) => await CheckForAppUpdateNow();
+
+    internal Task CheckForAppUpdateNow() => Run(() => CheckForAppUpdate(automatic: false));
 
     // Something is being uploaded right now.
     private bool Syncing => _sync.Mirrors.Values.Any(m => m.Status.State is MirrorState.Syncing or MirrorState.Starting);
