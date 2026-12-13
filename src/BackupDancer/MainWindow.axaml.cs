@@ -571,6 +571,14 @@ public partial class MainWindow : Window
             menu.Items.Add(item);
         }
         menu.Items.Add(new Separator());
+        var edit = new MenuItem { Header = "Edit themes…" };
+        edit.Click += async (_, _) => await Run(async () =>
+        {
+            var dialog = new ThemeEditorDialog(_themes, _themes.Resolve(_settings).Name);
+            dialog.Opened += (_, _) => AppThemes.ApplyTitleBar(dialog, _themes.Resolve(_settings));
+            if (await dialog.ShowDialog<bool>(this)) ApplyTheme();
+        });
+        menu.Items.Add(edit);
         var open = new MenuItem { Header = "Open themes file" };
         open.Click += async (_, _) => await Run(() =>
         {

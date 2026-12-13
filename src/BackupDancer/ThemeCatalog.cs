@@ -59,6 +59,20 @@ internal sealed class ThemeCatalog(string folder)
         Themes = themes;
     }
 
+    // The editor's save: refused if the file changed since the editor read it. The old file is kept as a .bak.
+    public void SaveText(string json, string original)
+    {
+        var themes = Parse(json);
+        if (!File.Exists(FilePath) || File.ReadAllText(FilePath) != original)
+            throw new IOException("The theme file changed outside this window. Reopen the editor to load those changes before saving.");
+        File.Copy(FilePath, FilePath + $".{DateTime.Now:yyyyMMdd-HHmmss}-{Guid.NewGuid():N}.bak");
+        AtomicFile.WriteAllText(FilePath, json);
+        Themes = themes;
+    }
+
+    internal static string Serialize(IEnumerable<AppColorTheme> themes) =>
+        JsonSerializer.Serialize(themes, JsonOptions) + Environment.NewLine;
+
     internal static AppColorTheme[] Parse(string json)
     {
         var themes = JsonSerializer.Deserialize<AppColorTheme[]>(json, JsonOptions);
