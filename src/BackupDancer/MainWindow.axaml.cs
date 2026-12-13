@@ -550,7 +550,7 @@ public partial class MainWindow : Window
         var heading = new TextBlock { Text = "APPEARANCE" };
         heading.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("AppTextBrush"));
         menu.Items.Add(new MenuItem { Header = heading, IsEnabled = false });
-        foreach (var theme in _themes.Themes)
+        foreach (var theme in _themes.Themes.OrderBy(t => t.Name, StringComparer.CurrentCultureIgnoreCase))
         {
             var row = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*,24"), Width = 230 };
             row.Children.Add(new TextBlock { Text = theme.Name == active.Name ? "●" : "○", Foreground = new SolidColorBrush(Color.Parse(theme.Accent)) });
