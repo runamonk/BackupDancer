@@ -49,6 +49,13 @@ public partial class App : Application
         _syncItem.Click += (_, _) => _window?.SyncNow();
         _pauseItem = new NativeMenuItem("Pause syncing");
         _pauseItem.Click += async (_, _) => { if (_window != null) await _window.TogglePauseAsync(); };
+        var update = new NativeMenuItem("Check for updates");
+        update.Click += async (_, _) =>
+        {
+            // The answer shows in the window.
+            ShowWindow();
+            if (_window != null) await _window.CheckForAppUpdateNow();
+        };
         var quit = new NativeMenuItem("Quit");
         quit.Click += async (_, _) => await QuitAsync();
 
@@ -57,7 +64,7 @@ public partial class App : Application
         {
             Icon = _icons.Get(TrayMood.Idle),
             ToolTipText = "Backup Dancer",
-            Menu = new NativeMenu { Items = { open, settings, new NativeMenuItemSeparator(), _syncItem, _pauseItem, new NativeMenuItemSeparator(), quit } }
+            Menu = new NativeMenu { Items = { open, settings, new NativeMenuItemSeparator(), _syncItem, _pauseItem, new NativeMenuItemSeparator(), update, quit } }
         };
         _tray.Clicked += (_, _) => ShowWindow();
         TrayIcon.SetIcons(this, [_tray]);
