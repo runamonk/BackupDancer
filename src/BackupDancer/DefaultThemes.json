@@ -162,12 +162,15 @@
     "Dark": true,
     "Surface": "#1A1B26",
     "Text": "#C0CAF5",
-    "Accent": "#7AA2F7",
-    "Selection": "#283457",
-    "Icon": "#7DCFFF",
-    "Line": "#3B4261",
-    "Link": "#BB9AF7",
-    "Code": "#24283B"
+    "Accent": "#F7768E",
+    "Selection": "#512C47",
+    "Icon": "#F7768E",
+    "Line": "#414868",
+    "Link": "#7DCFFF",
+    "Swatch": "#F7768E",
+    "Code": "#24283B",
+    "AccentText": "#1A1B26",
+    "FileIcon": "#BB9AF7"
   },
   {
     "Name": "Catppuccin Mocha",
