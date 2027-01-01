@@ -8,14 +8,31 @@ using Google.Apis.Util.Store;
 
 namespace BackupDancer.Core;
 
-// The OAuth client file and the sign-in token, both encrypted for this Windows user.
+// Custom client files and user tokens are encrypted for this Windows user.
 // drive.file only reaches files this app made, which is all a one-way mirror needs.
 public sealed class GoogleAccount(string folder)
 {
-    private const string User = "user";
+    private const string Resource = "BackupDancer.GoogleDesktop.json";
+    private static readonly ClientSecrets? BuiltIn = ReadBuiltIn();
+    // Preserve the original token key for existing installations.
+    private string User => HasCustomClient ? "user" : "desktop-" + BuiltIn?.ClientId;
     private string ClientFile => Path.Combine(folder, "client.dat");
 
-    public bool HasClient => File.Exists(ClientFile);
+    public bool HasCustomClient => File.Exists(ClientFile);
+    public bool HasBuiltInClient => BuiltIn != null;
+    public bool HasClient => HasCustomClient || HasBuiltInClient;
+
+    private static ClientSecrets? ReadBuiltIn()
+    {
+        using var stream = typeof(GoogleAccount).Assembly.GetManifestResourceStream(Resource);
+        return stream == null ? null : GoogleClientSecrets.FromStream(stream).Secrets;
+    }
+
+    public void UseBuiltInClient()
+    {
+        if (!HasBuiltInClient) throw new IOException("This build has no built-in Google client.");
+        File.Delete(ClientFile);
+    }
 
     public string? ClientId
     {
@@ -47,12 +64,12 @@ public sealed class GoogleAccount(string folder)
 
     private ClientSecrets? LoadClient()
     {
-        if (!HasClient) return null;
+        if (!HasCustomClient) return BuiltIn;
         using var stream = new MemoryStream(Unprotect(File.ReadAllBytes(ClientFile)));
         return GoogleClientSecrets.FromStream(stream).Secrets;
     }
 
-    private GoogleAuthorizationCodeFlow Flow() => new(new GoogleAuthorizationCodeFlow.Initializer
+    internal PkceGoogleAuthorizationCodeFlow Flow() => new(new GoogleAuthorizationCodeFlow.Initializer
     {
         ClientSecrets = LoadClient() ?? throw new IOException("Load your Google OAuth client file in Settings first."),
         Scopes = [DriveService.Scope.DriveFile],

@@ -21,25 +21,25 @@ Download the latest `BackupDancer-x.y.z-win-x64.zip` from [Releases](../../relea
 anywhere, and run `BackupDancer.exe`. Nothing else is needed. It updates itself from then on
 (**Settings → General → Updates to this app**), never in the middle of an upload.
 
-## Setting up Google (once)
+## Signing in to Google Drive
 
-Google doesn't let an app sign in to Drive without an OAuth client of your own. It's free and takes
-about five minutes:
+In an official release, choose **Sign in with Google** on the main window or in **Settings → Google Drive**.
+Choose your account in the browser and approve access. No Google Cloud project or client file is needed.
+Backup Dancer uses the `drive.file` scope for files it creates or that you explicitly share with it.
+
+### Advanced: using your own OAuth client
+
+Local builds need a custom client. Official releases keep using any client you already loaded, along
+with its saved sign-in. To change clients, sign out first. Switching Google Cloud projects can prevent
+the app from accessing earlier uploads. Keep a copy of your client JSON before removing a custom client.
 
 1. Open [Google Cloud Console](https://console.cloud.google.com/) and create a project (any name).
 2. **APIs & Services → Library**: find **Google Drive API** and turn it on.
-3. **Google Auth Platform → Branding / Audience**: choose **External**, fill in the app name and your
-   email, and add yourself as a test user. Don't upload a logo; that sends the app to Google for review.
-   Publishing (next step) also wants a home page, a privacy policy link and an authorised domain, even
-   though they look optional. The GitHub repo URL, its `#readme` link and `github.com` will do.
-4. **Audience → Publish app**, so its status is **In production**. **Skip this and Google signs you
-   out every 7 days.** The app only asks for `drive.file`, which Google counts as non-sensitive, so
-   publishing needs no review.
+3. Configure **Google Auth Platform → Branding / Audience** and add `drive.file` in **Data access**.
+4. For an external client, publish to **In production** for long-lived sign-ins. In testing,
+   refresh tokens for this scope expire after seven days.
 5. **Clients → Create client**, type **Desktop app**. Download the JSON file.
-6. In the app: **Settings → Google Drive → Load client file…**, pick that JSON, then **Sign in…**.
-
-With `drive.file` the app can see and change only the files and folders it created, not the rest of
-your Drive.
+6. Open **Settings → Google Drive → Advanced → Load client file…**, choose the JSON, then **Sign in with Google**.
 
 ## Setting up Koofr (instead of, or as well as, Google)
 
@@ -66,6 +66,11 @@ publish.cmd   # self-contained build into C:\my.files\Tools\BackupDancer
 Local builds (including `publish.cmd`) are version `0.0.0-dev` and never update themselves.
 
 ## Release
+
+Set the GitHub Actions repository secret `GOOGLE_OAUTH_CLIENT_JSON` to the release **Desktop app**
+client JSON. Only tagged releases embed the client ID and client secret. Desktop clients are public:
+anyone with the binary can extract those values. Never supply web server credentials or user tokens.
+Sign-in uses PKCE, and Windows encrypts each user's tokens locally.
 
 Push a tag such as `v1.2.3`. The Build workflow tests, publishes, zips and creates the GitHub release,
 and installed copies pick it up within 24 hours (Settings → General sets how often they look). A tag

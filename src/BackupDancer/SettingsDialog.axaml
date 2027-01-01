@@ -41,21 +41,26 @@
 
       <TabItem x:Name="GoogleTab" Header="Google Drive">
         <StackPanel Spacing="14" MinHeight="420">
-          <TextBlock Text="OAUTH CLIENT" FontSize="12" FontWeight="SemiBold" />
-          <TextBlock x:Name="ClientText" TextWrapping="Wrap" />
-          <Button Content="Load client file…" Click="LoadClient_Click" />
-          <TextBlock TextWrapping="Wrap" Opacity="0.65"
-                     Text="Make one in Google Cloud Console: turn on the Google Drive API, then Credentials → Create credentials → OAuth client ID → Desktop app, and download its JSON. Set the OAuth consent screen to In production, or Google signs you out every 7 days." />
-
-          <TextBlock Text="ACCOUNT" FontSize="12" FontWeight="SemiBold" Margin="0,10,0,0" />
+          <TextBlock Text="ACCOUNT" FontSize="12" FontWeight="SemiBold" />
           <TextBlock x:Name="AccountText" TextWrapping="Wrap" />
           <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button x:Name="SignInButton" Content="Sign in…" Click="SignIn_Click" />
+            <Button x:Name="SignInButton" Content="Sign in with Google" Click="SignIn_Click" Classes="action primary" />
             <Button x:Name="SignOutButton" Content="Sign out" Click="SignOut_Click" />
           </StackPanel>
           <TextBlock TextWrapping="Wrap" Opacity="0.65"
-                     Text="This app can only see the files it made. The rest of your Google Drive is off limits to it." />
+                     Text="Google opens in your browser. Backup Dancer requests access only to files it creates or that you explicitly share with it." />
           <TextBlock x:Name="GoogleError" Foreground="{DynamicResource AppErrorBrush}" TextWrapping="Wrap" IsVisible="False" />
+          <Expander x:Name="AdvancedGoogle" Header="Advanced: Google OAuth client" HorizontalAlignment="Stretch">
+            <StackPanel Spacing="10">
+              <TextBlock x:Name="ClientText" TextWrapping="Wrap" />
+              <StackPanel x:Name="ClientActions" Orientation="Horizontal" Spacing="8">
+                <Button Content="Load client file…" Click="LoadClient_Click" />
+                <Button x:Name="UseBuiltInButton" Content="Remove custom client" Click="UseBuiltIn_Click" />
+              </StackPanel>
+              <TextBlock TextWrapping="Wrap" Opacity="0.75"
+                         Text="Sign out before changing clients. To use your own, load a Desktop app JSON from Google Cloud. Switching projects can make existing backups inaccessible to the app." />
+            </StackPanel>
+          </Expander>
         </StackPanel>
       </TabItem>
 

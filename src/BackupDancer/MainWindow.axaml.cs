@@ -467,7 +467,7 @@ public partial class MainWindow : Window
             ShowNotice("To get started, set up Google Drive or Koofr in Settings.", "Settings", () => OpenSettings(SettingsDialog.Tab.Google), "account");
         // Google is only worth nagging about if something uses it, or nothing else is set up.
         else if (_sync.Account.HasClient && !_sync.SignedIn && (!_sync.KoofrSignedIn || folders.Any(p => p.To == Destination.GoogleDrive)))
-            ShowNotice("Sign in to Google Drive to start syncing.", "Sign in", SignIn, "account");
+            ShowNotice("Sign in to Google Drive to start syncing.", "Sign in with Google", SignIn, "account");
         else if (!_sync.KoofrSignedIn && folders.Any(p => p.To == Destination.Koofr))
             ShowNotice("Sign in to Koofr to start syncing.", "Settings", () => OpenSettings(SettingsDialog.Tab.Koofr), "account");
         else if (folders.Any(p => p.To == Destination.GoogleDrive) && !_sync.Account.HasClient)

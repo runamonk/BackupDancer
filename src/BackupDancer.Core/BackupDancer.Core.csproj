@@ -8,6 +8,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="$(GoogleClientFile)" LogicalName="BackupDancer.GoogleDesktop.json"
+                      Condition="'$(GoogleClientFile)' != ''" />
     <InternalsVisibleTo Include="BackupDancer.Tests" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
     <PackageReference Include="Google.Apis.Drive.v3" Version="1.78.0.4327" />

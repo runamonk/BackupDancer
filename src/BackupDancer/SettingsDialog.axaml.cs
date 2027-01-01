@@ -14,6 +14,7 @@ public partial class SettingsDialog : Window
     private readonly SyncService _sync = null!;
     private readonly Func<Task> _signIn = null!;
     private readonly SyncSettings _original = new();
+    private bool _signingIn;
 
     // Avalonia's runtime XAML loader needs a public parameterless constructor.
     public SettingsDialog()
@@ -59,6 +60,7 @@ public partial class SettingsDialog : Window
         StandardForNewBox.IsChecked = sync.StandardForNew;
         DeveloperForNewBox.IsChecked = sync.DeveloperForNew;
         Tabs.SelectedIndex = (int)tab;
+        AdvancedGoogle.IsExpanded = !_sync.Account.HasClient;
         RefreshAccount();
         RefreshKoofr();
         KoofrPassword.KeyDown += (_, e) => { if (e.Key == Key.Enter) KoofrSignIn_Click(null, new RoutedEventArgs()); };
@@ -74,9 +76,14 @@ public partial class SettingsDialog : Window
 
     private void RefreshAccount()
     {
-        ClientText.Text = _sync.Account.ClientId is { } id ? "Loaded: " + id : "No client file loaded yet.";
+        var account = _sync.Account;
+        ClientText.Text = account.HasCustomClient
+            ? account.ClientId is { } id ? "Custom client: " + id : "Couldn't read the custom client. Load it again."
+            : account.HasBuiltInClient ? "Using Backup Dancer’s built-in client." : "This build requires a custom OAuth client file.";
+        UseBuiltInButton.IsVisible = account.HasBuiltInClient && account.HasCustomClient;
+        ClientActions.IsEnabled = !_sync.SignedIn && !_signingIn;
         AccountText.Text = _sync.SignedIn ? "Signed in" + (_sync.AccountEmail is { } email ? " as " + email : "") + "." : "Not signed in.";
-        SignInButton.IsEnabled = _sync.Account.HasClient && !_sync.SignedIn;
+        SignInButton.IsEnabled = account.HasClient && ClientActions.IsEnabled;
         SignOutButton.IsEnabled = _sync.SignedIn;
     }
 
@@ -142,9 +149,21 @@ public partial class SettingsDialog : Window
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ShowError(error.Message); }
     }
 
+    private void UseBuiltIn_Click(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _sync.Account.UseBuiltInClient();
+            ShowError(null);
+            _sync.NotifyAccountChanged();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { ShowError(error.Message); }
+    }
+
     private async void SignIn_Click(object? sender, RoutedEventArgs e)
     {
-        SignInButton.IsEnabled = false;
+        _signingIn = true;
+        SignInButton.IsEnabled = ClientActions.IsEnabled = false;
         AccountText.Text = "Finish signing in in your browser…";
         try
         {
@@ -152,6 +171,7 @@ public partial class SettingsDialog : Window
             ShowError(null);
         }
         catch (Exception error) { ShowError("Sign-in didn't finish: " + error.Message); }
+        _signingIn = false;
         RefreshAccount();
     }
 
