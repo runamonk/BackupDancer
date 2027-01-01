@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using BackupDancer.Core;
 
 namespace BackupDancer;
 
@@ -28,12 +29,15 @@ internal sealed class JobEditor
         _global.IsCheckedChanged += (_, _) => FiltersChanged?.Invoke();
         var reset = new Button { Content = "Restore defaults", Classes = { "quiet" } };
         reset.Click += (_, _) => { _global.IsChecked = true; _rules.Text = ""; };
+        var developer = new Button { Content = "Developer defaults", Classes = { "quiet" } };
+        developer.Click += (_, _) => _rules.Text = string.Join(Environment.NewLine,
+            Rules().Union(Excludes.DeveloperDefaults, StringComparer.OrdinalIgnoreCase));
         Filters = new TabItem { Header = "Exclusions", Content = new StackPanel { Spacing = 6, Children =
         {
-            Row(_global, reset),
+            Row(_global, developer, reset),
             Hint("Additional exclusions for this folder, one per line. Names match anywhere. Paths start at the backup root. * and ? match within a name; ** spans folders."),
             _rules,
-            Hint("Files you exclude will be removed from the backup on the next full check.")
+            Hint("Developer defaults skip .git, including unpushed commits and stashes. Excluded files are removed from the backup on the next full check.")
         }}};
 
         _mode.SelectedIndex = (int)job.Mode;
@@ -74,9 +78,11 @@ internal sealed class JobEditor
         return row;
     }
 
+    private string[] Rules() => (_rules.Text ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+
     public JobSettings Read()
     {
-        var rules = (_rules.Text ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        var rules = Rules();
         return new JobSettings(_global.IsChecked == true, rules.Length == 0 ? null : rules,
             _watch.SelectedIndex switch { 1 => true, 2 => false, _ => null }, (ScanMode)_mode.SelectedIndex,
             (int)(_every.Value ?? _every.Minimum) * UnitMinutes[_unit.SelectedIndex], _day.SelectedIndex > 0 ? (DayOfWeek)(_day.SelectedIndex - 1) : null,

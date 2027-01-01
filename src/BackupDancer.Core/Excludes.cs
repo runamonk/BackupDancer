@@ -12,6 +12,15 @@ public sealed class Excludes
         "desktop.ini", "Thumbs.db", "~$*"
     ];
 
+    public static readonly string[] DeveloperDefaults =
+    [
+        ".git", "node_modules", ".npm", ".next", ".nuxt", ".parcel-cache", ".turbo",
+        "**/bin/Debug/**", "**/bin/Release/**", "**/obj/Debug/**", "**/obj/Release/**",
+        "**/artifacts/**", "**/.vs/**", "**/TestResults/**",
+        "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".venv", ".tox",
+        ".gradle", ".dart_tool", ".nyc_output", ".eslintcache", "*.tsbuildinfo"
+    ];
+
     private readonly List<string> _names = [];
     private readonly List<string[]> _paths = [];
 

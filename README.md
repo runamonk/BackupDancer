@@ -121,6 +121,9 @@ with a dash, such as `v1.2.3-test`, makes a pre-release, which the app never ins
   other files in `bin`. Excluding previously backed-up files can move the remote copies to the trash.
   Hover over **ignored** for separate totals for filters and unchecked folders. Each byte counts once.
   Sizes exclude links and junctions; partial totals mean some entries couldn't be read.
+  **Developer defaults** adds editable rules to this folder only. They skip `.git`, `node_modules`,
+  .NET Debug and Release output, `artifacts`, test results and common development caches.
+  Remove `.git` from the exclusion lists if you want local history, unpushed commits and stashes backed up.
 - **Schedule** lets each folder inherit or override the full check interval, day and time, and live
   monitoring. Automatic jobs also check on startup. **Manual only** waits for **Sync now** and turns
   off monitoring. The tray's **Sync now** includes manual jobs.

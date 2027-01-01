@@ -5,6 +5,21 @@ namespace BackupDancer.Tests;
 public sealed class SettingsTests
 {
     [Fact]
+    public void DeveloperRulesAreOptInAndKeepSourceAndUnrelatedBinFiles()
+    {
+        var standard = new Core.Excludes(Core.Excludes.Defaults);
+        var developer = new Core.Excludes(Core.Excludes.DeveloperDefaults);
+        foreach (var path in new[] { ".git/HEAD", "web/node_modules/pkg/index.js", "src/bin/Debug/app.dll",
+                     "obj/Release/app.pdb", "artifacts/app.zip", ".vs/config", "tests/TestResults/log" })
+        {
+            Assert.False(standard.IsExcluded(path));
+            Assert.True(developer.IsExcluded(path));
+        }
+        foreach (var path in new[] { ".gitignore", ".github/workflows/build.yml", "tools/bin/script", "web/package-lock.json" })
+            Assert.False(developer.IsExcluded(path));
+    }
+
+    [Fact]
     public void JobOverridesSurviveSavingAndLeaveOtherJobsAlone()
     {
         var defaults = new SyncSettings(Excludes: ["global"], Watch: false, Scheduled: true, DeleteLimit: 7);
