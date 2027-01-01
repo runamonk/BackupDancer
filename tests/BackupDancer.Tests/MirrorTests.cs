@@ -423,6 +423,46 @@ public abstract class MirrorTests : IDisposable
     }
 
     [Fact]
+    public async Task PreviewAndMirrorAgreeOnNestedExclusions()
+    {
+        Write(@"src\bin\Debug\a.txt", "1234");
+        Write(@"bin\DEBUG\b.txt", "56");
+        Write(@"src\bin\keep.txt", "abc");
+        Write(@"src\bin\keep.pdb", "xx");
+        Write("notes.txt", "z");
+        var options = new MirrorOptions { ExcludePatterns = ["**/bin/Debug/**", "src/*/*.p?b"] };
+        var sizes = new Dictionary<string, long>();
+        var scan = new FolderSizes(_root, new Excludes(options.ExcludePatterns), None);
+        Assert.Equal(4, scan.Measure((path, size) => sizes[path] = size));
+        Assert.Equal(8, scan.Filtered);
+        Assert.Equal(3, sizes["src"]);
+        using var mirror = Mirror(options);
+        await mirror.SyncAsync([], null, false, None);
+        await mirror.SyncAsync([], [@"src\bin\Debug\a.txt"], false, None);
+        Assert.Equal(new Dictionary<string, string>
+        {
+            ["my.files/src/bin/keep.txt"] = "abc", ["my.files/notes.txt"] = "z"
+        }, _drive.Tree());
+    }
+
+    [Fact]
+    public async Task ManualJobWaitsForSyncNow()
+    {
+        Write("a.txt", "a");
+        using var mirror = Mirror(new MirrorOptions { ManualOnly = true, FullScanEvery = TimeSpan.FromMilliseconds(20) });
+        mirror.Start();
+        Assert.Equal(MirrorState.Idle, mirror.Status.State);
+        Assert.Empty(_drive.Tree());
+        mirror.SyncNow();
+        await WaitFor(() => mirror.Status.LastSyncUtc != null);
+        Assert.True(_drive.Tree().ContainsKey("my.files/a.txt"));
+        Write("later.txt", "b");
+        await Task.Delay(150, TestContext.Current.CancellationToken);
+        await mirror.StopAsync();
+        Assert.False(_drive.Tree().ContainsKey("my.files/later.txt"));
+    }
+
+    [Fact]
     public async Task WithWatchingOffChangesWaitForAFullCheck()
     {
         Write("a.txt", "a");

@@ -50,11 +50,11 @@ internal sealed class SyncService : IAsyncDisposable
         _koofr = KoofrSignedIn ? new KoofrClient(Koofr) : null;
         if (settings.Paused) return;
         if (_drive != null) _ = RefreshEmailAsync(_drive);
-        var options = (settings.Sync ?? new()).Options;
         foreach (var pair in settings.Folders ?? [])
         {
             // Folders for a service nobody is signed in to wait until someone is.
             if (!pair.Enabled || Client(pair) is not { } drive) continue;
+            var options = (pair.Job ?? new()).Resolve(settings.Sync ?? new());
             var mirror = new FolderMirror(pair.Id, pair.LocalPath, pair.DriveName, drive, _state, options with { SkippedFolders = pair.Skipped ?? [] });
             _names[pair.Id] = Path.GetFileName(Path.TrimEndingDirectorySeparator(pair.LocalPath));
             mirror.StatusChanged += m => Dispatcher.UIThread.Post(() => StatusChanged?.Invoke(m.PairId));

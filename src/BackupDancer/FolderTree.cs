@@ -15,9 +15,11 @@ internal sealed class FolderTree : TreeView
 
     private FolderSelection _selection = new([], _ => []);
     private Excludes _excludes = new([]);
-    private readonly ConcurrentDictionary<string, long> _sizes = new(PathRules.Comparer);
+    private ConcurrentDictionary<string, long> _sizes = new(PathRules.Comparer);
     private readonly Dictionary<string, TextBlock> _sizeLabels = new(PathRules.Comparer);
     private long? _total;
+    private long _filtered;
+    private bool _incomplete;
     private CancellationTokenSource? _counting;
 
     // Without this a subclass gets no template and draws nothing at all.
@@ -26,20 +28,20 @@ internal sealed class FolderTree : TreeView
     public string Root { get; private set; } = "";
     public IReadOnlyList<string> Skipped => _selection.Skipped;
     // "Selected: 12 GB of 45 GB", once the sizes are in.
-    public event Action<string>? SummaryChanged;
+    public event Action<string, long, long>? SummaryChanged;
 
     public void Load(string root, IEnumerable<string> skipped, Excludes excludes)
     {
         Root = root;
         _excludes = excludes;
         _selection = new FolderSelection(skipped, Subfolders);
-        _sizes.Clear();
+        _sizes = new(PathRules.Comparer);
         _sizeLabels.Clear();
         _total = null;
         Items.Clear();
         var top = Subfolders("");
         foreach (var folder in top) Items.Add(Node(folder));
-        Count(top);
+        Count();
     }
 
     // What the mirror would see: hidden folders included, excludes, links and junctions left out.
@@ -48,8 +50,9 @@ internal sealed class FolderTree : TreeView
         try
         {
             return new DirectoryInfo(Path.Combine(Root, path)).EnumerateDirectories("*", Options)
-                .Where(d => !d.Attributes.HasFlag(FileAttributes.ReparsePoint) && !_excludes.IsExcluded(d.Name))
+                .Where(d => !d.Attributes.HasFlag(FileAttributes.ReparsePoint))
                 .Select(d => path == "" ? d.Name : Path.Combine(path, d.Name))
+                .Where(p => !_excludes.IsExcluded(p))
                 .Order(StringComparer.OrdinalIgnoreCase).ToList();
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
@@ -106,50 +109,35 @@ internal sealed class FolderTree : TreeView
 
     // One walk of the whole folder notes every subfolder's size, so opening one later costs nothing.
     // The top-level folders' sizes show as each one finishes.
-    private void Count(List<string> top)
+    private void Count()
     {
         _counting?.Cancel();
         var counting = _counting = new CancellationTokenSource();
         var cancel = counting.Token;
-        var (root, excludes) = (Root, _excludes);
+        var (root, excludes, sizes) = (Root, _excludes, _sizes);
         ShowSummary();
         _ = Task.Run(() =>
         {
             try
             {
-                var total = Measure(root, "", excludes, filesOnly: true, cancel);
-                foreach (var folder in top)
+                var scan = new FolderSizes(root, excludes, cancel);
+                var included = scan.Measure((path, bytes) =>
                 {
-                    total += Measure(root, folder, excludes, filesOnly: false, cancel);
-                    Dispatcher.UIThread.Post(() => { if (!cancel.IsCancellationRequested) ShowSizes(); });
-                }
+                    sizes[path] = bytes;
+                    if (!path.Contains(Path.DirectorySeparatorChar))
+                        Dispatcher.UIThread.Post(() => { if (!cancel.IsCancellationRequested) ShowSizes(); });
+                });
                 Dispatcher.UIThread.Post(() =>
                 {
                     if (cancel.IsCancellationRequested) return;
-                    _total = total;
+                    _filtered = scan.Filtered;
+                    _total = included + _filtered;
+                    _incomplete = scan.Incomplete;
                     ShowSummary();
                 });
             }
             catch (OperationCanceledException) { }
         }, cancel);
-    }
-
-    private long Measure(string root, string path, Excludes excludes, bool filesOnly, CancellationToken cancel)
-    {
-        cancel.ThrowIfCancellationRequested();
-        long total = 0;
-        try
-        {
-            foreach (var entry in new DirectoryInfo(Path.Combine(root, path)).EnumerateFileSystemInfos("*", Options))
-            {
-                if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint) || excludes.IsExcluded(entry.Name)) continue;
-                if (entry is FileInfo file) total += file.Length;
-                else if (!filesOnly) total += Measure(root, path == "" ? entry.Name : Path.Combine(path, entry.Name), excludes, false, cancel);
-            }
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        if (path != "") _sizes[path] = total;
-        return total;
     }
 
     private void ShowSizes()
@@ -164,12 +152,13 @@ internal sealed class FolderTree : TreeView
     {
         if (_total is not { } total)
         {
-            SummaryChanged?.Invoke("Adding up sizes…");
+            SummaryChanged?.Invoke("Adding up sizes…", 0, 0);
             return;
         }
         // Unchecked folders never overlap, so their sizes simply add up.
         var left = _selection.Skipped.Sum(s => _sizes.GetValueOrDefault(s));
-        SummaryChanged?.Invoke($"Selected: {MainWindow.Size(total - left)} of {MainWindow.Size(total)}");
+        var text = $"Selected: {MainWindow.Size(total - _filtered - left)} of {MainWindow.Size(total)}";
+        SummaryChanged?.Invoke(_incomplete ? text + " (partial)" : text, _filtered, left);
     }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)

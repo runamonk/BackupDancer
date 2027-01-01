@@ -22,7 +22,7 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<string> _activity = [];
     private readonly Dictionary<string, Row> _rows = [];
     private sealed record Row(TextBlock Status, Button Allow, Button Sync, ProgressBar Bar, TextBlock Detail);
-    private sealed record FolderChoice(string Local, string Drive, string[] Skipped, Destination To);
+    private sealed record FolderChoice(string Local, string Drive, string[] Skipped, Destination To, JobSettings Job);
     private bool _quitting;
     private Func<Task>? _noticeAction;
     // Which notice is showing, so fixing the account only clears the account notice.
@@ -219,7 +219,7 @@ public partial class MainWindow : Window
         var to = !_sync.SignedIn && _sync.KoofrSignedIn ? Destination.Koofr : Destination.GoogleDrive;
         var choice = await FolderDialog("Add folder", "Add", path, defaultName, to, null);
         if (choice == null) return;
-        Save(_settings with { Folders = [.. _settings.Folders ?? [], new FolderPair(Guid.NewGuid().ToString("N"), choice.Local, choice.Drive, Skipped: Stored(choice.Skipped), To: choice.To)] });
+        Save(_settings with { Folders = [.. _settings.Folders ?? [], new FolderPair(Guid.NewGuid().ToString("N"), choice.Local, choice.Drive, Skipped: Stored(choice.Skipped), To: choice.To, Job: choice.Job)] });
         BuildFolderRows();
         await RestartSync();
     });
@@ -230,7 +230,10 @@ public partial class MainWindow : Window
         if (choice == null) return;
         var switched = choice.To != pair.To;
         var moved = !switched && choice.Drive != pair.DriveName;
-        if (!switched && !moved && choice.Local == pair.LocalPath && choice.Skipped.SequenceEqual(pair.Skipped ?? [], PathRules.Comparer)) return;
+        var oldJob = pair.Job ?? new();
+        if (!switched && !moved && choice.Local == pair.LocalPath && choice.Skipped.SequenceEqual(pair.Skipped ?? [], PathRules.Comparer)
+            && choice.Job == (oldJob with { Excludes = choice.Job.Excludes })
+            && (choice.Job.Excludes ?? []).SequenceEqual(oldJob.Excludes ?? [])) return;
         if (switched)
         {
             // A fresh start in the other service. The old copy stays where it is.
@@ -249,7 +252,7 @@ public partial class MainWindow : Window
             }
             Notice.IsVisible = false;
         }
-        Save(_settings with { Folders = (_settings.Folders ?? []).Select(p => p.Id == pair.Id ? p with { LocalPath = choice.Local, DriveName = choice.Drive, Skipped = Stored(choice.Skipped), To = choice.To } : p).ToArray() });
+        Save(_settings with { Folders = (_settings.Folders ?? []).Select(p => p.Id == pair.Id ? p with { LocalPath = choice.Local, DriveName = choice.Drive, Skipped = Stored(choice.Skipped), To = choice.To, Job = choice.Job } : p).ToArray() });
         BuildFolderRows();
         await RestartSync();
     }
@@ -273,10 +276,26 @@ public partial class MainWindow : Window
         dialog.Width = 560;
         var localBox = new TextBox { Text = local, CornerRadius = new CornerRadius(6) };
         var browse = new Button { Content = "Browse…", Classes = { "action", "quiet" } };
-        var tree = new FolderTree { Height = 230 };
+        var tree = new FolderTree { Height = 180 };
         var summary = new TextBlock { FontSize = 12, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, -4, 0, 0) };
-        tree.SummaryChanged += text => summary.Text = text;
-        var excludes = new Excludes((_settings.Sync ?? new()).Options.ExcludePatterns);
+        var ignored = new TextBlock { FontSize = 12, FontWeight = FontWeight.SemiBold, Margin = summary.Margin,
+            Foreground = new SolidColorBrush(Color.Parse(_themes.Resolve(_settings).Dark ? "#FFBF55" : "#945000")) };
+        tree.SummaryChanged += (text, filtered, uncheckedBytes) =>
+        {
+            summary.Text = text;
+            ignored.Text = filtered + uncheckedBytes == 0 ? "" : $"{Size(filtered + uncheckedBytes)} ignored";
+            ToolTip.SetTip(ignored, $"Ignored by filters: {Size(filtered)}\nUnchecked folders: {Size(uncheckedBytes)}");
+        };
+        var editor = new JobEditor(editing?.Job ?? new());
+        Excludes Filters() => new(editor.Read().Resolve(_settings.Sync ?? new()).ExcludePatterns);
+        var refresh = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+        editor.FiltersChanged += () => { refresh.Stop(); refresh.Start(); };
+        refresh.Tick += (_, _) =>
+        {
+            refresh.Stop();
+            if (tree.Root.Length > 0) tree.Load(tree.Root, tree.Skipped, Filters());
+        };
+        dialog.Closed += (_, _) => refresh.Stop();
         // A different folder starts with everything checked; going back to the saved one restores its choices.
         void LoadTree()
         {
@@ -284,7 +303,7 @@ public partial class MainWindow : Window
             if (!Directory.Exists(path)) return;
             path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
             if (PathRules.AreEqual(path, tree.Root)) return;
-            tree.Load(path, editing != null && PathRules.AreEqual(path, editing.LocalPath) ? editing.Skipped ?? [] : [], excludes);
+            tree.Load(path, editing != null && PathRules.AreEqual(path, editing.LocalPath) ? editing.Skipped ?? [] : [], Filters());
         }
         LoadTree();
         localBox.LostFocus += (_, _) => LoadTree();
@@ -304,7 +323,7 @@ public partial class MainWindow : Window
             if (Overlaps(path, editing) is { } overlap) { error.Text = overlap; return; }
             var target = string.Join("/", (driveBox.Text ?? "").Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
             LoadTree();
-            dialog.Close(new FolderChoice(path, target, [.. tree.Skipped], Chosen()));
+            dialog.Close(new FolderChoice(path, target, [.. tree.Skipped], Chosen(), editor.Read()));
         }
         accept.Click += (_, _) => Submit();
         cancel.Click += (_, _) => dialog.Close(null);
@@ -334,25 +353,34 @@ public partial class MainWindow : Window
         }
         service.SelectionChanged += (_, _) => ShowService();
         ShowService();
-        var panel = new StackPanel { Margin = new Thickness(26), Spacing = 12, Children =
+        var destination = new StackPanel { Spacing = 12, Children =
+        {
+            Label("BACK UP TO"), service, whereLabel, driveBox, whereHint
+        }};
+        if (editing != null) destination.Children.Add(editHint);
+        var tabs = new TabControl { MinHeight = 295, Items =
+        {
+            new TabItem { Header = "Destination", Content = destination }, editor.Filters, editor.Schedule
+        }};
+        foreach (var tab in tabs.Items.OfType<TabItem>()) tab.FontSize = 16;
+        var panel = new StackPanel { Margin = new Thickness(26, 20), Spacing = 12, Children =
         {
             new TextBlock { Text = title, FontSize = 23, FontWeight = FontWeight.SemiBold },
             Label("FOLDER ON THIS COMPUTER"),
             new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8, Children = { localBox, browse } },
             Label("SUBFOLDERS TO INCLUDE"),
             TreeBox(tree),
-            summary,
+            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Children = { summary, ignored } },
             Hint("Unchecked folders are left out, along with everything in them. New subfolders are included until you uncheck them."),
-            Label("BACK UP TO"),
-            service,
-            whereLabel,
-            driveBox,
-            whereHint
+            tabs
         }};
-        if (editing != null) panel.Children.Add(editHint);
-        panel.Children.Add(error);
-        panel.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Children = { cancel, accept } });
-        dialog.Content = panel;
+        var footer = new StackPanel { Margin = new Thickness(26, 0, 26, 16), Spacing = 6, Children =
+        {
+            error, new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 8, Children = { cancel, accept } }
+        }};
+        DockPanel.SetDock(footer, Dock.Bottom);
+        dialog.MaxHeight = Math.Min(840, (Screens.ScreenFromWindow(this)?.WorkingArea.Height ?? 900) / RenderScaling - 60);
+        dialog.Content = new DockPanel { Children = { footer, new ScrollViewer { Content = panel } } };
         dialog.Opened += (_, _) => { driveBox.Focus(); driveBox.SelectAll(); };
         return await ShowOwnedDialogAsync<FolderChoice?>(dialog);
     }
@@ -414,6 +442,7 @@ public partial class MainWindow : Window
             : states.Count(s => s.State == MirrorState.Error) is > 0 and var errors ? $"Problem with {errors} {(errors == 1 ? "folder" : "folders")}"
             : states.Any(s => s.State is MirrorState.Syncing or MirrorState.Starting) ? "Syncing…" + Overall(states)
             : states.Any(s => s.State == MirrorState.Held) ? "Deletions waiting for you"
+            : folders.Any(p => p.Enabled && p.Job?.Mode == ScanMode.Manual) ? "Idle · manual backups use Sync now"
             : "Up to date";
         Mood = _settings.Paused ? TrayMood.Paused
             : waiting || states.Any(s => s.State == MirrorState.Error) ? TrayMood.Error

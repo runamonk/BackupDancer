@@ -98,7 +98,7 @@ with a dash, such as `v1.2.3-test`, makes a pre-release, which the app never ins
   sensible for big files and for piles of small ones.
 - **Changes go out as they happen.** A file watcher notices changes, waits for the folder to be quiet
   for a few seconds, then sends them. The whole folder is also compared on every start and every hour
-  (any number of minutes, hours or days in **Settings → Sync**, or at a set time such as Saturdays at
+  (any number of minutes, hours or days in **Settings → Backup defaults**, or at a set time such as Saturdays at
   2:00), to catch anything the watcher missed or that changed while the app was closed. A set time
   that's missed because the computer was off or asleep runs as soon as it's back. Turn off **Send changes as they happen** there and only
   those checks (and **Sync now**) find changes, which suits a machine that's only a backup.
@@ -106,7 +106,7 @@ with a dash, such as `v1.2.3-test`, makes a pre-release, which the app never ins
   while the app was closed (matched by size, time and checksum).
 - **Deletes go to the service's trash**, never straight to deletion, so you can change your mind (Google keeps them 30 days).
 - **Big deletes wait for you.** More than 100 files at once (configurable, or turned off in
-  **Settings → Sync**) shows **Allow deletes** on that folder instead. A folder that suddenly turns up empty always waits, because that's usually an
+  **Settings → Backup defaults**) shows **Allow deletes** on that folder instead. A folder that suddenly turns up empty always waits, because that's usually an
   unplugged drive, not a cleanup. If the folder itself goes missing, nothing changes in the service.
 - **Files still being written, or locked by another program, wait** and are tried again shortly.
   Renaming or deleting a file while it uploads is fine; the next pass catches up.
@@ -114,7 +114,16 @@ with a dash, such as `v1.2.3-test`, makes a pre-release, which the app never ins
   next full check.
 - **Skipped by default:** Syncthing's own files (`.stfolder`, `.stignore`, `.stversions`), its
   half-downloaded temp files, its `*.sync-conflict-*` copies, and `desktop.ini`, `Thumbs.db` and
-  Office `~$` lock files. Edit the list in **Settings → Sync**.
+  Office `~$` lock files. Edit the list in **Settings → Backup defaults**.
+- **Exclusions** in Add/Edit folder lets you add rules for one backup or turn off global rules for it.
+  Names match anywhere. Paths start at the backup root. `*` and `?` match within a name, and `**`
+  matches zero or more folders. For example, `**/bin/Debug/**` skips Debug output while keeping
+  other files in `bin`. Excluding previously backed-up files can move the remote copies to the trash.
+  Hover over **ignored** for separate totals for filters and unchecked folders. Each byte counts once.
+  Sizes exclude links and junctions; partial totals mean some entries couldn't be read.
+- **Schedule** lets each folder inherit or override the full check interval, day and time, and live
+  monitoring. Automatic jobs also check on startup. **Manual only** waits for **Sync now** and turns
+  off monitoring. The tray's **Sync now** includes manual jobs.
 - **Something went wrong?** The folder says what, and when it'll try again by itself (a minute
   later). **Retry** on the folder, or **Retry now** in the tray menu, tries straight away.
 - **The tray icon shows what's going on:** a spinning blue badge while syncing, a green tick for a few

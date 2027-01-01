@@ -43,6 +43,7 @@ public sealed record MirrorOptions
     public TimeSpan FullScanEvery { get; init; } = TimeSpan.FromHours(1);
     // Off: no watcher, so changes are only found by full checks (and SyncNow).
     public bool Watch { get; init; } = true;
+    public bool ManualOnly { get; init; }
     // Set for a full check at a time of day (such as Saturdays at 2am) instead of every FullScanEvery.
     // Given the time now (UTC), says when the next one is due (UTC).
     public Func<DateTime, DateTime>? NextFullScan { get; init; }
@@ -112,9 +113,12 @@ public sealed class FolderMirror : IDisposable
     {
         if (_worker != null) return;
         _stop = new CancellationTokenSource();
-        SetStatus(MirrorState.Starting, "Starting…");
-        lock (_lock) _full = true;
-        _wake.Release();
+        if (_options.ManualOnly) SetStatus(MirrorState.Idle, "Manual only · waiting for Sync now");
+        else
+        {
+            SetStatus(MirrorState.Starting, "Starting…");
+            SyncNow();
+        }
         _worker = Task.Run(() => RunAsync(_stop.Token));
     }
 
@@ -144,7 +148,7 @@ public sealed class FolderMirror : IDisposable
 
     private async Task RunAsync(CancellationToken cancel)
     {
-        var nextFull = DateTime.UtcNow;
+        var nextFull = _options.ManualOnly ? DateTime.MaxValue : DateTime.UtcNow;
         while (!cancel.IsCancellationRequested)
         {
             // A minute at most, then look at the clock again: a long wait can sleep through a
@@ -153,7 +157,8 @@ public sealed class FolderMirror : IDisposable
             if (wait > TimeSpan.FromMinutes(1)) wait = TimeSpan.FromMinutes(1);
             try
             {
-                await _wake.WaitAsync(wait < TimeSpan.Zero ? TimeSpan.Zero : wait, cancel);
+                if (_options.ManualOnly) await _wake.WaitAsync(cancel);
+                else await _wake.WaitAsync(wait < TimeSpan.Zero ? TimeSpan.Zero : wait, cancel);
                 // Let a burst of changes finish before sending any of it.
                 while (true)
                 {
@@ -180,29 +185,35 @@ public sealed class FolderMirror : IDisposable
                 _dirty.Clear();
                 _renames.Clear();
             }
-            if (full) nextFull = _options.NextFullScan?.Invoke(DateTime.UtcNow) ?? DateTime.UtcNow + _options.FullScanEvery;
+            if (full && !_options.ManualOnly) nextFull = _options.NextFullScan?.Invoke(DateTime.UtcNow) ?? DateTime.UtcNow + _options.FullScanEvery;
             if (!full && dirty.Length == 0 && renames.Length == 0) continue;
 
             _retryAtUtc = null;
             SetStatus(MirrorState.Syncing, "Syncing…");
             try
             {
-                StartWatcher();
+                if (!_options.ManualOnly) StartWatcher();
                 var busy = await SyncAsync(renames, full ? null : dirty, approved, cancel);
-                if (busy.Count > 0) _ = RetryLater(busy, cancel);
+                if (busy.Count > 0 && !_options.ManualOnly) _ = RetryLater(busy, cancel);
                 _lastSyncUtc = DateTime.UtcNow;
                 _progress = null;
                 if (_held > 0) SetStatus(MirrorState.Held, $"{_held} {(_held == 1 ? "deletion is" : "deletions are")} waiting for you");
-                else SetStatus(MirrorState.Idle, "Up to date");
+                else if (busy.Count > 0 && _options.ManualOnly) SetStatus(MirrorState.Error, "Files were busy. Run Sync now to retry.");
+                else SetStatus(MirrorState.Idle, _options.ManualOnly ? "Manual only" : "Up to date");
             }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested) { return; }
             catch (Exception e)
             {
                 // Nothing is lost: the next full pass finds whatever this one didn't send.
                 Log("Error: " + e.Message);
+                _progress = null;
+                if (_options.ManualOnly)
+                {
+                    SetStatus(MirrorState.Error, e.Message);
+                    continue;
+                }
                 lock (_lock) _full = true;
                 nextFull = DateTime.UtcNow + TimeSpan.FromMinutes(1);
-                _progress = null;
                 _retryAtUtc = nextFull;
                 SetStatus(MirrorState.Error, e.Message);
             }
@@ -643,7 +654,7 @@ public sealed class FolderMirror : IDisposable
             {
                 var path = next.Path == "" ? child.Name : Path.Combine(next.Path, child.Name);
                 // Links and junctions point elsewhere; they aren't part of this folder.
-                if (_excludes.IsExcluded(child.Name) || child.Attributes.HasFlag(FileAttributes.ReparsePoint) || IsSkipped(path)) continue;
+                if (_excludes.IsExcluded(path) || child.Attributes.HasFlag(FileAttributes.ReparsePoint) || IsSkipped(path)) continue;
                 Add(local, path, child);
                 if (child is DirectoryInfo dir) pending.Push((dir, path));
             }

@@ -45,7 +45,32 @@ internal sealed record AppSettings(bool? DarkTheme = null, string? ColorTheme = 
 // things by path: there a renamed folder looks deleted and everything is uploaded again.
 // Skipped holds the subfolders unchecked in the tree, relative to LocalPath.
 internal sealed record FolderPair(string Id, string LocalPath, string DriveName, bool Enabled = true, string[]? Skipped = null,
-    Destination To = Destination.GoogleDrive);
+    Destination To = Destination.GoogleDrive, JobSettings? Job = null);
+
+[JsonConverter(typeof(JsonStringEnumConverter<ScanMode>))]
+internal enum ScanMode { Inherit, Interval, Scheduled, Manual }
+
+internal sealed record JobSettings(bool UseGlobal = true, string[]? Excludes = null, bool? Watch = null,
+    ScanMode Mode = ScanMode.Inherit, int Minutes = 60, DayOfWeek? Day = null, int At = 120)
+{
+    public MirrorOptions Resolve(SyncSettings defaults)
+    {
+        var options = defaults.Options;
+        return options with
+        {
+            ExcludePatterns = [.. UseGlobal ? options.ExcludePatterns : Array.Empty<string>(), .. Excludes ?? []],
+            Watch = Mode != ScanMode.Manual && (Watch ?? defaults.Watch),
+            ManualOnly = Mode == ScanMode.Manual,
+            FullScanEvery = Mode == ScanMode.Interval ? TimeSpan.FromMinutes(Math.Max(5, Minutes)) : options.FullScanEvery,
+            NextFullScan = Mode switch
+            {
+                ScanMode.Inherit => options.NextFullScan,
+                ScanMode.Scheduled => now => MirrorOptions.NextAt(now.ToLocalTime(), Day, TimeSpan.FromMinutes(At)).ToUniversalTime(),
+                _ => null
+            }
+        };
+    }
+}
 
 [JsonConverter(typeof(JsonStringEnumConverter<Destination>))]
 internal enum Destination { GoogleDrive, Koofr }
