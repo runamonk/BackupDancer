@@ -286,8 +286,9 @@ public partial class MainWindow : Window
             ignored.Text = filtered + uncheckedBytes == 0 ? "" : $"{Size(filtered + uncheckedBytes)} ignored";
             ToolTip.SetTip(ignored, $"Ignored by filters: {Size(filtered)}\nUnchecked folders: {Size(uncheckedBytes)}");
         };
-        var editor = new JobEditor(editing?.Job ?? new());
-        Excludes Filters() => new(editor.Read().Resolve(_settings.Sync ?? new()).ExcludePatterns);
+        var defaults = _settings.Sync ?? new();
+        var editor = new JobEditor(editing == null ? defaults.NewJob() : editing.Job ?? new());
+        Excludes Filters() => new(editor.Read().Resolve(defaults).ExcludePatterns);
         var refresh = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
         editor.FiltersChanged += () => { refresh.Stop(); refresh.Start(); };
         refresh.Tick += (_, _) =>

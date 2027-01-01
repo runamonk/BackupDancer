@@ -114,15 +114,18 @@ with a dash, such as `v1.2.3-test`, makes a pre-release, which the app never ins
   next full check.
 - **Skipped by default:** Syncthing's own files (`.stfolder`, `.stignore`, `.stversions`), its
   half-downloaded temp files, its `*.sync-conflict-*` copies, and `desktop.ini`, `Thumbs.db` and
-  Office `~$` lock files. Edit the list in **Settings → Backup defaults**.
-- **Exclusions** in Add/Edit folder lets you add rules for one backup or turn off global rules for it.
+  Office `~$` lock files. Edit the standard and developer lists in **Settings → Exclusions**.
+  Changes to a list apply to all backups using it. The two checkboxes here set the starting choices
+  for new backups only (standard on, developer off by default).
+- **Exclusions** in Add/Edit folder lets you select either shared list, both or neither.
+  Additional rules apply only to this backup, regardless of the checkboxes.
   Names match anywhere. Paths start at the backup root. `*` and `?` match within a name, and `**`
   matches zero or more folders. For example, `**/bin/Debug/**` skips Debug output while keeping
   other files in `bin`. Excluding previously backed-up files can move the remote copies to the trash.
   Hover over **ignored** for separate totals for filters and unchecked folders. Each byte counts once.
   Sizes exclude links and junctions; partial totals mean some entries couldn't be read.
-  **Developer defaults** adds editable rules to this folder only. They skip `.git`, `node_modules`,
-  .NET Debug and Release output, `artifacts`, test results and common development caches.
+  **Developer exclusions** skip `.git`, `node_modules`, .NET Debug and Release output, `artifacts`,
+  local NuGet packages, Rust build output, test results and common development caches.
   Remove `.git` from the exclusion lists if you want local history, unpushed commits and stashes backed up.
 - **Schedule** lets each folder inherit or override the full check interval, day and time, and live
   monitoring. Automatic jobs also check on startup. **Manual only** waits for **Sync now** and turns

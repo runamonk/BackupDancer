@@ -10,13 +10,33 @@ public sealed class SettingsTests
         var standard = new Core.Excludes(Core.Excludes.Defaults);
         var developer = new Core.Excludes(Core.Excludes.DeveloperDefaults);
         foreach (var path in new[] { ".git/HEAD", "web/node_modules/pkg/index.js", "src/bin/Debug/app.dll",
-                     "obj/Release/app.pdb", "artifacts/app.zip", ".vs/config", "tests/TestResults/log" })
+                     "obj/Release/app.pdb", "artifacts/app.zip", ".vs/config", "tests/TestResults/log",
+                     "client/.angular/cache/x", "web/.yarn/cache/package.zip", "lib/target/release/app", "tools/foo.pyc" })
         {
             Assert.False(standard.IsExcluded(path));
             Assert.True(developer.IsExcluded(path));
         }
-        foreach (var path in new[] { ".gitignore", ".github/workflows/build.yml", "tools/bin/script", "web/package-lock.json" })
+        foreach (var path in new[] { ".gitignore", ".github/workflows/build.yml", "tools/bin/script", "web/package-lock.json",
+                     "web/.yarn/releases/yarn.js", "lib/target/source.rs", ".terraform.lock.hcl", ".env", "src/bin/tool.exe" })
             Assert.False(developer.IsExcluded(path));
+    }
+
+    [Fact]
+    public void JobsFollowSelectedListsButKeepTheirOwnCheckboxes()
+    {
+        var initial = JsonSerializer.Deserialize<SyncSettings>("""{"Excludes":["standard"]}""")!;
+        Assert.Equal(new JobSettings(), initial.NewJob());
+        var defaults = initial with { StandardForNew = false, DeveloperForNew = true, DeveloperExcludes = ["dev"] };
+        var job = defaults.NewJob() with { Excludes = ["local"] };
+        Assert.Equal(["dev", "local"], job.Resolve(defaults).ExcludePatterns);
+        var changed = defaults with { StandardForNew = true, DeveloperForNew = false, DeveloperExcludes = ["updated"] };
+        var restored = JsonSerializer.Deserialize<JobSettings>(JsonSerializer.Serialize(job))!;
+        Assert.Equal(["updated", "local"], restored.Resolve(changed).ExcludePatterns);
+        Assert.Equal(["standard", "updated", "local"], (job with { UseGlobal = true }).Resolve(changed).ExcludePatterns);
+        Assert.Equal(["local"], (job with { UseDeveloper = false }).Resolve(changed).ExcludePatterns);
+        Assert.Equal(["local"], job.Resolve(changed with { DeveloperExcludes = [] }).ExcludePatterns);
+        var legacy = JsonSerializer.Deserialize<JobSettings>("""{"UseGlobal":true,"Excludes":["old"]}""")!;
+        Assert.Equal(["standard", "old"], legacy.Resolve(defaults).ExcludePatterns);
     }
 
     [Fact]

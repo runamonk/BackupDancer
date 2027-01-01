@@ -18,7 +18,12 @@ public sealed class Excludes
         "**/bin/Debug/**", "**/bin/Release/**", "**/obj/Debug/**", "**/obj/Release/**",
         "**/artifacts/**", "**/.vs/**", "**/TestResults/**",
         "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".venv", ".tox",
-        ".gradle", ".dart_tool", ".nyc_output", ".eslintcache", "*.tsbuildinfo"
+        ".gradle", ".dart_tool", ".nyc_output", ".eslintcache", "*.tsbuildinfo",
+        "*.suo", "*.VC.db", "*.VC.opendb", "ipch", "*.nupkg", "*.snupkg", "BenchmarkDotNet.Artifacts",
+        "**/.yarn/cache/**", ".pnpm-store", ".vite", ".svelte-kit", "**/.angular/cache/**",
+        ".hypothesis", ".nox", ".pytype", "*.pyc", "*.pyo", ".phpunit.cache", ".phpunit.result.cache",
+        "**/.bundle/cache/**", "**/target/debug/**", "**/target/release/**", ".cxx", ".externalNativeBuild",
+        ".terraform", ".pub-cache", "coverage", ".coverage", "htmlcov", ".cache-loader", ".sass-cache"
     ];
 
     private readonly List<string> _names = [];

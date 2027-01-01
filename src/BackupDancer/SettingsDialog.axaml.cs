@@ -8,7 +8,7 @@ namespace BackupDancer;
 
 public partial class SettingsDialog : Window
 {
-    internal enum Tab { General, Google, Koofr, Sync }
+    internal enum Tab { General, Google, Koofr, Sync, Exclusions }
     internal sealed record Result(SyncSettings Sync, bool StartWithWindows, bool AutoUpdateApp, int AppCheckHours);
 
     private readonly SyncService _sync = null!;
@@ -55,6 +55,9 @@ public partial class SettingsDialog : Window
         FullScanAt.SelectedTimeChanged += (_, _) => ShowSchedule();
         ShowSchedule();
         ExcludesBox.Text = string.Join(Environment.NewLine, sync.Excludes ?? Excludes.Defaults);
+        DeveloperBox.Text = string.Join(Environment.NewLine, sync.DeveloperExcludes ?? Excludes.DeveloperDefaults);
+        StandardForNewBox.IsChecked = sync.StandardForNew;
+        DeveloperForNewBox.IsChecked = sync.DeveloperForNew;
         Tabs.SelectedIndex = (int)tab;
         RefreshAccount();
         RefreshKoofr();
@@ -162,13 +165,24 @@ public partial class SettingsDialog : Window
     private void RestoreExcludes_Click(object? sender, RoutedEventArgs e) =>
         ExcludesBox.Text = string.Join(Environment.NewLine, Excludes.Defaults);
 
+    private void RestoreDeveloper_Click(object? sender, RoutedEventArgs e) =>
+        DeveloperBox.Text = string.Join(Environment.NewLine, Excludes.DeveloperDefaults);
+
+    private static string[]? ReadRules(TextBox box, string[] defaults, string[]? original)
+    {
+        var rules = (box.Text ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (rules.SequenceEqual(defaults)) return null;
+        return original != null && rules.SequenceEqual(original) ? original : rules;
+    }
+
     private void Save_Click(object? sender, RoutedEventArgs e)
     {
-        var excludes = (ExcludesBox.Text ?? "").Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
         Close(new Result(Schedule(_original with
         {
-            // Saved as null while they match the defaults, so later default changes still apply.
-            Excludes = excludes.SequenceEqual(Excludes.Defaults) ? null : excludes,
+            Excludes = ReadRules(ExcludesBox, Excludes.Defaults, _original.Excludes),
+            DeveloperExcludes = ReadRules(DeveloperBox, Excludes.DeveloperDefaults, _original.DeveloperExcludes),
+            StandardForNew = StandardForNewBox.IsChecked == true,
+            DeveloperForNew = DeveloperForNewBox.IsChecked == true,
             DeleteLimit = (int)(DeleteLimit.Value ?? 100),
             AskBeforeDeletes = AskBeforeDeletesBox.IsChecked == true,
             FullScanMinutes = Math.Max(5, (int)(FullScanEvery.Value ?? 1) * Minutes((CheckUnit)FullScanUnit.SelectedIndex)),

@@ -51,14 +51,18 @@ internal sealed record FolderPair(string Id, string LocalPath, string DriveName,
 internal enum ScanMode { Inherit, Interval, Scheduled, Manual }
 
 internal sealed record JobSettings(bool UseGlobal = true, string[]? Excludes = null, bool? Watch = null,
-    ScanMode Mode = ScanMode.Inherit, int Minutes = 60, DayOfWeek? Day = null, int At = 120)
+    ScanMode Mode = ScanMode.Inherit, int Minutes = 60, DayOfWeek? Day = null, int At = 120, bool UseDeveloper = false)
 {
     public MirrorOptions Resolve(SyncSettings defaults)
     {
         var options = defaults.Options;
         return options with
         {
-            ExcludePatterns = [.. UseGlobal ? options.ExcludePatterns : Array.Empty<string>(), .. Excludes ?? []],
+            ExcludePatterns = [
+                .. UseGlobal ? options.ExcludePatterns : Array.Empty<string>(),
+                .. UseDeveloper ? defaults.DeveloperExcludes ?? Core.Excludes.DeveloperDefaults : Array.Empty<string>(),
+                .. Excludes ?? []
+            ],
             Watch = Mode != ScanMode.Manual && (Watch ?? defaults.Watch),
             ManualOnly = Mode == ScanMode.Manual,
             FullScanEvery = Mode == ScanMode.Interval ? TimeSpan.FromMinutes(Math.Max(5, Minutes)) : options.FullScanEvery,
@@ -83,8 +87,11 @@ internal enum Destination { GoogleDrive, Koofr }
 // AskBeforeDeletes off lets any number of deletes through; a folder that turns up empty still waits.
 internal sealed record SyncSettings(string[]? Excludes = null, int DeleteLimit = 100, int FullScanMinutes = 60,
     CheckUnit FullScanUnit = CheckUnit.Minutes, bool Watch = true,
-    bool Scheduled = false, DayOfWeek? FullScanDay = null, int FullScanAt = 2 * 60, bool AskBeforeDeletes = true)
+    bool Scheduled = false, DayOfWeek? FullScanDay = null, int FullScanAt = 2 * 60, bool AskBeforeDeletes = true,
+    string[]? DeveloperExcludes = null, bool StandardForNew = true, bool DeveloperForNew = false)
 {
+    public JobSettings NewJob() => new(UseGlobal: StandardForNew, UseDeveloper: DeveloperForNew);
+
     // Worked out from the settings, never saved with them.
     [JsonIgnore]
     public MirrorOptions Options => new()
