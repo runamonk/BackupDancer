@@ -102,10 +102,11 @@ with a dash, such as `v1.2.3-test`, makes a pre-release, which the app never ins
   estimate counts each file or folder as about a megabyte's worth of time on top of its size, so it's
   sensible for big files and for piles of small ones.
 - **Changes go out as they happen.** A file watcher notices changes, waits for the folder to be quiet
-  for a few seconds, then sends them. The whole folder is also compared on every start and every hour
+  for a few seconds, then sends them. The whole folder is also compared every hour, and on start
   (any number of minutes, hours or days in **Settings → Backup defaults**, or at a set time such as Saturdays at
   2:00), to catch anything the watcher missed or that changed while the app was closed. A set time
-  that's missed because the computer was off or asleep runs as soon as it's back. Turn off **Send changes as they happen** there and only
+  that's missed because the computer was off or asleep runs as soon as it's back; otherwise starting the app
+  or saving changes waits for it. Turn off **Send changes as they happen** there and only
   those checks (and **Sync now**) find changes, which suits a machine that's only a backup.
 - **Renames and moves are moves in the service, not uploads**, including whole folders and files moved
   while the app was closed (matched by size, time and checksum).
@@ -133,7 +134,8 @@ with a dash, such as `v1.2.3-test`, makes a pre-release, which the app never ins
   local NuGet packages, Rust build output, test results and common development caches.
   Remove `.git` from the exclusion lists if you want local history, unpushed commits and stashes backed up.
 - **Schedule** lets each folder inherit or override the full check interval, day and time, and live
-  monitoring. Automatic jobs also check on startup. **Manual only** waits for **Sync now** and turns
+  monitoring. Jobs checked every so often also check on startup. Jobs with a set day and time wait for it,
+  even when new or just edited, unless a check was missed, cut short or failed. **Manual only** waits for **Sync now** and turns
   off monitoring. The tray's **Sync now** includes manual jobs.
 - **Something went wrong?** The folder says what, and when it'll try again by itself (a minute
   later). **Retry** on the folder, or **Retry now** in the tray menu, tries straight away.

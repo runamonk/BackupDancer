@@ -19,6 +19,7 @@ public sealed class SyncState : IDisposable
         Execute("""
             PRAGMA journal_mode = WAL;
             CREATE TABLE IF NOT EXISTS roots (pair TEXT PRIMARY KEY, drive_id TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS due (pair TEXT PRIMARY KEY, ticks INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS items (
                 pair TEXT NOT NULL, key TEXT NOT NULL, path TEXT NOT NULL, drive_id TEXT NOT NULL,
                 is_dir INTEGER NOT NULL, size INTEGER NOT NULL, modified INTEGER NOT NULL, md5 TEXT,
@@ -38,6 +39,25 @@ public sealed class SyncState : IDisposable
     {
         lock (_lock)
             Command("INSERT OR REPLACE INTO roots (pair, drive_id) VALUES ($pair, $id)", ("$pair", pair), ("$id", driveId)).ExecuteNonQuery();
+    }
+
+    // When a scheduled folder's next full check is owed (UTC). In the past while one is running or has failed.
+    public DateTime? Due(string pair)
+    {
+        lock (_lock)
+        {
+            using var command = Command("SELECT ticks FROM due WHERE pair = $pair", ("$pair", pair));
+            return command.ExecuteScalar() is long ticks ? new DateTime(ticks, DateTimeKind.Utc) : null;
+        }
+    }
+
+    public void SetDue(string pair, DateTime utc)
+    {
+        lock (_lock)
+        {
+            using var command = Command("INSERT OR REPLACE INTO due (pair, ticks) VALUES ($pair, $ticks)", ("$pair", pair), ("$ticks", utc.Ticks));
+            command.ExecuteNonQuery();
+        }
     }
 
     // Forgets the folder and everything in it. The service itself is not touched.

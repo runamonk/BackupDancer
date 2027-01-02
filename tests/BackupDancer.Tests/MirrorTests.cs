@@ -690,6 +690,29 @@ public abstract class MirrorTests : IDisposable
         Assert.Equal(2, _drive.Uploads);
     }
 
+    [Fact]
+    public async Task ScheduledFolderWaitsUnlessAFullCheckIsOwed()
+    {
+        Write("a.txt", "a");
+        var options = new MirrorOptions { Settle = TimeSpan.Zero, Watch = false, NextFullScan = now => now.AddHours(1) };
+        using (var mirror = Mirror(options))
+        {
+            mirror.Start();
+            await Task.Delay(300);
+            Assert.Empty(_drive.Tree());
+            Assert.StartsWith("Next sync", mirror.Status.Text);
+        }
+
+        // One that was missed or cut short runs on start, then waits again.
+        _state.SetDue("pair", DateTime.UtcNow.AddMinutes(-1));
+        using (var mirror = Mirror(options))
+        {
+            mirror.Start();
+            await WaitFor(() => _state.Due("pair") > DateTime.UtcNow);
+            Assert.Equal(["my.files/a.txt"], _drive.Tree().Keys);
+        }
+    }
+
     private static async Task WaitFor(Func<bool> condition)
     {
         for (var i = 0; i < 100 && !condition(); i++) await Task.Delay(100);

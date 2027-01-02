@@ -122,13 +122,21 @@ public sealed class FolderMirror : IDisposable
     {
         if (_worker != null) return;
         _stop = new CancellationTokenSource();
+        DateTime? wait = null;
+        // Scheduled folders wait their turn, unless a full check was missed, cut short or failed.
+        if (!_options.ManualOnly && _options.NextFullScan is { } schedule && !(_state.Due(_pair) <= DateTime.UtcNow))
+        {
+            wait = schedule(DateTime.UtcNow);
+            _state.SetDue(_pair, wait.Value);
+        }
         if (_options.ManualOnly) SetStatus(MirrorState.Idle, "Manual only · waiting for Sync now");
+        else if (wait is { } next) SetStatus(MirrorState.Idle, $"Next sync {next.ToLocalTime():ddd t}");
         else
         {
             SetStatus(MirrorState.Starting, "Starting…");
             SyncNow();
         }
-        _worker = Task.Run(() => RunAsync(_stop.Token));
+        _worker = Task.Run(() => RunAsync(wait, _stop.Token));
     }
 
     public async Task StopAsync()
@@ -155,9 +163,15 @@ public sealed class FolderMirror : IDisposable
         _wake.Release();
     }
 
-    private async Task RunAsync(CancellationToken cancel)
+    private async Task RunAsync(DateTime? firstFull, CancellationToken cancel)
     {
-        var nextFull = _options.ManualOnly ? DateTime.MaxValue : DateTime.UtcNow;
+        var nextFull = _options.ManualOnly ? DateTime.MaxValue : firstFull ?? DateTime.UtcNow;
+        // Nothing runs until then, but changes made meanwhile are still watched for.
+        if (firstFull != null)
+        {
+            try { StartWatcher(); }
+            catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException) { Log("Error: " + e.Message); }
+        }
         while (!cancel.IsCancellationRequested)
         {
             // A minute at most, then look at the clock again: a long wait can sleep through a
@@ -197,13 +211,17 @@ public sealed class FolderMirror : IDisposable
             if (full && !_options.ManualOnly) nextFull = _options.NextFullScan?.Invoke(DateTime.UtcNow) ?? DateTime.UtcNow + _options.FullScanEvery;
             if (!full && dirty.Length == 0 && renames.Length == 0) continue;
 
+            var scheduled = full && _options.NextFullScan != null && !_options.ManualOnly;
             _retryAtUtc = null;
             SetStatus(MirrorState.Syncing, "Syncing…");
             try
             {
                 if (!_options.ManualOnly) StartWatcher();
+                // Owed until it finishes, so a restart part way through carries on.
+                if (scheduled) _state.SetDue(_pair, DateTime.UtcNow);
                 var busy = await SyncAsync(renames, full ? null : dirty, approved, cancel);
                 if (busy.Count > 0 && !_options.ManualOnly) _ = RetryLater(busy, cancel);
+                if (scheduled && _held == 0) _state.SetDue(_pair, nextFull);
                 _lastSyncUtc = DateTime.UtcNow;
                 _progress = null;
                 if (_held > 0) SetStatus(MirrorState.Held, $"{_held} {(_held == 1 ? "deletion is" : "deletions are")} waiting for you");

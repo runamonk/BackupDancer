@@ -55,7 +55,8 @@ internal sealed class JobEditor
             interval.IsVisible = mode == ScanMode.Interval;
             scheduled.IsVisible = mode == ScanMode.Scheduled;
             _watch.IsEnabled = mode != ScanMode.Manual;
-            hint.Text = _watch.IsEnabled ? "Full checks also run when the backup starts. Monitoring sends changes between checks."
+            hint.Text = _watch.IsEnabled ? mode == ScanMode.Scheduled ? "Runs at its set time. Use Sync now to run it sooner. Monitoring sends changes between checks."
+                : "Full checks also run when the backup starts. Monitoring sends changes between checks."
                 : "Monitoring and automatic checks are off. Use Sync now to run this backup.";
         }
         Update();
