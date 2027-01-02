@@ -5,6 +5,7 @@ import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.SystemClock;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.IOException;
@@ -228,7 +229,9 @@ final class BackupRun {
         }
         String name = path[path.length - 1];
         if (existing == null) {
-            existing = new BackupStore.Item("", drive.id(), true, -1, 0);
+            String found = drive.folderNamed(parent, name);
+            if (found != null) remote = drive.file(found);
+            existing = new BackupStore.Item("", found != null ? found : drive.id(), true, -1, 0);
             store.put(job, existing);
         }
         if (remote == null) drive.folder(existing.remote(), parent, name);
@@ -251,11 +254,12 @@ final class BackupRun {
             }
             before = null;
         }
+        String found = before == null ? drive.folderNamed(parentId, entry.name()) : null;
         if (before == null) {
-            before = new BackupStore.Item(entry.path(), drive.id(), true, -1, 0);
+            before = new BackupStore.Item(entry.path(), found != null ? found : drive.id(), true, -1, 0);
             store.put(job, before);
         }
-        drive.folder(before.remote(), parentId, entry.name());
+        if (found == null) drive.folder(before.remote(), parentId, entry.name());
         BackupStore.Item confirmed = new BackupStore.Item(entry.path(), before.remote(), true, -1, 1);
         store.put(job, confirmed);
         known.put(entry.path(), confirmed);
@@ -266,6 +270,14 @@ final class BackupRun {
         long length = tree.size(entry);
         boolean exists = before != null && drive.file(before.remote()) != null;
         if (before == null || (!exists && before.modified() >= 0)) {
+            String copy = existingCopy(entry, parent, length);
+            if (copy != null) {
+                BackupStore.Item item = new BackupStore.Item(entry.path(), copy, false, length, entry.modified(),
+                        job.settings().moveFiles());
+                store.put(job, item);
+                store.session(job, entry.path(), null);
+                return item;
+            }
             before = new BackupStore.Item(entry.path(), drive.id(), false, -1, -1);
             store.put(job, before);
         }
@@ -285,9 +297,21 @@ final class BackupRun {
         return item;
     }
 
-    private boolean removeAfterVerification(DocumentTree.Entry entry, BackupStore.Item item) throws Exception {
-        store.check(job);
-        if (entry.size() != item.size() || entry.modified() <= 0) return false;
+    // A file already in Drive with the same name and content doesn't need sending again.
+    private String existingCopy(DocumentTree.Entry entry, String parent, long length) throws Exception {
+        JSONArray matches = drive.named(parent, entry.name());
+        String checksum = null;
+        for (int index = 0; index < matches.length(); index++) {
+            JSONObject match = matches.getJSONObject(index);
+            if (match.optLong("size", -1) != length) continue;
+            if (checksum == null) checksum = sha256(entry, length);
+            if (checksum.equalsIgnoreCase(match.optString("sha256Checksum"))) return match.getString("id");
+        }
+        return null;
+    }
+
+    // Empty when the file is no longer the expected length.
+    private String sha256(DocumentTree.Entry entry, long expected) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         try (InputStream content = tree.open(entry)) {
             byte[] buffer = new byte[64 * 1024];
@@ -296,21 +320,29 @@ final class BackupRun {
             while ((count = content.read(buffer)) != -1) {
                 store.check(job);
                 length += count;
-                if (length > item.size()) return false;
+                if (length > expected) return "";
                 digest.update(buffer, 0, count);
             }
-            if (length != item.size()) return false;
+            if (length != expected) return "";
         }
-        StringBuilder actual = new StringBuilder(64);
+        StringBuilder result = new StringBuilder(64);
         for (byte value : digest.digest()) {
-            actual.append(Character.forDigit((value & 0xff) >>> 4, 16));
-            actual.append(Character.forDigit(value & 0xf, 16));
+            result.append(Character.forDigit((value & 0xff) >>> 4, 16));
+            result.append(Character.forDigit(value & 0xf, 16));
         }
+        return result.toString();
+    }
+
+    private boolean removeAfterVerification(DocumentTree.Entry entry, BackupStore.Item item) throws Exception {
+        store.check(job);
+        if (entry.size() != item.size() || entry.modified() <= 0) return false;
+        String actual = sha256(entry, item.size());
+        if (actual.isEmpty()) return false;
         JSONObject remote = drive.checksum(item.remote());
         if (remote == null || remote.optLong("size", -1) != item.size()) return false;
         String checksum = remote.optString("sha256Checksum", "");
         store.check(job);
-        return checksum.equalsIgnoreCase(actual.toString()) && tree.removeUnchanged(entry);
+        return checksum.equalsIgnoreCase(actual) && tree.removeUnchanged(entry);
     }
 
     private String mirrorDeletes(Map<String, DocumentTree.Entry> local, Map<String, BackupStore.Item> known)

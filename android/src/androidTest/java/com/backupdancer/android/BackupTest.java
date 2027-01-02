@@ -325,6 +325,25 @@ public final class BackupTest {
         assertEquals(0, drive.count("deleted-remotely.jpg"));
     }
 
+    @Test public void jobAddedAgainReusesWhatIsAlreadyInDrive() throws Exception {
+        BackupStore.Job first = add("Again", false, 0, false);
+        FakeDrive drive = new FakeDrive();
+        Tree source = new Tree("photo.jpg");
+        cameraRun(drive, source, first);
+        store.remove(first.id());
+        BackupStore.Job second = add("Again", false, 0, false);
+        cameraRun(drive, source, second);
+        assertEquals(1, drive.count("Again"));
+        assertEquals(1, drive.count("photo.jpg"));
+
+        // Same name and size, different content: not the same file.
+        String remote = store.items(second.id()).get("photo.jpg").remote();
+        drive.files.get(remote).put("sha256Checksum", "different");
+        store.remove(second.id());
+        cameraRun(drive, source, add("Again", false, 0, false));
+        assertEquals(2, drive.count("photo.jpg"));
+    }
+
     @Test public void resumedUploadStartsAtTheByteDriveConfirmed() throws Exception {
         int chunk = 1024 * 1024;
         String sessionUrl = "https://www.googleapis.com/upload/drive/v3/files?upload_id=test";
@@ -386,6 +405,8 @@ public final class BackupTest {
     }
 
     private static final class FakeDrive extends DriveClient {
+        // SHA-256 of the one byte every test file holds.
+        static final String CHECKSUM = "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a";
         final Map<String, JSONObject> files = new LinkedHashMap<>();
         int next;
         boolean dropAfterWrite;
@@ -403,14 +424,23 @@ public final class BackupTest {
         @Override String id() { return Integer.toString(++next); }
         @Override String parent(String parent, String name) { return parent + "/" + name; }
         @Override JSONObject file(String id) { return files.get(id); }
+        @Override JSONArray named(String parent, String name) throws Exception {
+            JSONArray result = new JSONArray();
+            for (var entry : files.entrySet()) {
+                JSONObject file = entry.getValue();
+                if (name.equals(file.optString("name")) && parent.equals(parentOf(entry.getKey()))) {
+                    result.put(new JSONObject(file.toString()).put("id", entry.getKey()));
+                }
+            }
+            return result;
+        }
         @Override JSONObject checksum(String id) throws Exception {
             if (retryChecksum) {
                 retryChecksum = false;
                 throw new RetryLater("Waiting for the Drive copy");
             }
             if (!files.containsKey(id)) return null;
-            String good = "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a";
-            return new JSONObject().put("size", 1).put("sha256Checksum", badChecksum ? "0" + good.substring(1) : good);
+            return new JSONObject().put("size", 1).put("sha256Checksum", badChecksum ? "0" + CHECKSUM.substring(1) : CHECKSUM);
         }
         @Override JSONObject writableFolder(String id) throws Exception {
             if (!files.containsKey(id)) throw new IOException("Missing folder: " + id);
@@ -423,10 +453,12 @@ public final class BackupTest {
 
         @Override void folder(String id, String parent, String name) throws Exception {
             move(id, null, parent, name);
+            files.get(id).put("mimeType", FOLDER);
         }
 
         @Override void move(String id, JSONObject current, String parent, String name) throws Exception {
-            files.put(id, new JSONObject().put("name", name).put("parents", new JSONArray().put(parent)));
+            JSONObject file = files.containsKey(id) ? files.get(id) : new JSONObject();
+            files.put(id, file.put("name", name).put("parents", new JSONArray().put(parent)));
         }
 
         @Override void upload(String id, boolean exists, String parent, String name, String mime,
@@ -442,6 +474,7 @@ public final class BackupTest {
                 dropAfterWrite = false;
                 throw new RetryLater("Connection interrupted");
             }
+            files.get(id).put("size", 1).put("sha256Checksum", CHECKSUM);
             progress.update(size, size);
         }
 

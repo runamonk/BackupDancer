@@ -5,6 +5,7 @@ import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -126,16 +127,38 @@ class DriveClient {
     }
     String parent(String parent, String name) throws Exception {
         synchronized (PARENT_LOCK) {
-            String escaped = name.replace("\\", "\\\\").replace("'", "\\'");
-            String query = "'" + parent + "' in parents and name = '" + escaped
-                    + "' and mimeType = '" + FOLDER + "' and trashed = false";
-            var matches = json("GET", API + "files?fields=files(id)&pageSize=1&q=" + Uri.encode(query), null)
-                    .getJSONArray("files");
-            if (matches.length() > 0) return matches.getJSONObject(0).getString("id");
+            String existing = folderNamed(parent, name);
+            if (existing != null) return existing;
             String id = id();
             folder(id, parent, name);
             return id;
         }
+    }
+
+    // Oldest first. Under drive.file this only finds what Backup Dancer created.
+    JSONArray named(String parent, String name) throws Exception {
+        String escaped = name.replace("\\", "\\\\").replace("'", "\\'");
+        String query = "'" + parent + "' in parents and name = '" + escaped + "' and trashed = false";
+        String url = API + "files?fields=nextPageToken,files(id,mimeType,size,sha256Checksum)&orderBy=createdTime&q="
+                + Uri.encode(query);
+        JSONArray result = new JSONArray();
+        String page = "";
+        do {
+            JSONObject response = json("GET", page.isEmpty() ? url : url + "&pageToken=" + Uri.encode(page), null);
+            JSONArray files = response.getJSONArray("files");
+            for (int index = 0; index < files.length(); index++) result.put(files.getJSONObject(index));
+            page = response.optString("nextPageToken");
+        } while (!page.isEmpty());
+        return result;
+    }
+
+    String folderNamed(String parent, String name) throws Exception {
+        JSONArray matches = named(parent, name);
+        for (int index = 0; index < matches.length(); index++) {
+            JSONObject match = matches.getJSONObject(index);
+            if (FOLDER.equals(match.optString("mimeType"))) return match.getString("id");
+        }
+        return null;
     }
 
     void folder(String id, String parent, String name) throws Exception {
