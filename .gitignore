@@ -7,3 +7,7 @@ artifacts/
 Brain/
 *.log
 .tmp/
+android/.gradle/
+android/build/
+android/local.properties
+android/*.jks

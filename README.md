@@ -15,6 +15,8 @@ It was called *Backup to Google Drive* until 1.1.0; settings and sign-ins carry 
 
 C# / .NET 10 and Avalonia, with the same look, themes and settings layout as Brain Pending.
 
+An [Android test build](android/README.md) is available for backing up phone folders to Google Drive.
+
 ## Install
 
 Download the latest `BackupDancer-x.y.z-win-x64.zip` from [Releases](../../releases), unzip it

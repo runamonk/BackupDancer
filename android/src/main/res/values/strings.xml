@@ -1,0 +1,4 @@
+<resources>
+    <string name="source_label">Source: %1$s</string>
+    <string name="default_destination">Backup Dancer/%1$s</string>
+</resources>

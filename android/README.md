@@ -1,0 +1,36 @@
+# Backup Dancer for Android
+
+The Android app backs up user-selected folders to Google Drive. It runs on Android 8 or later with Google Play services.
+
+## Test build
+
+Install JDK 17 or later, Gradle 9.3.1, and Android SDK Platform 36. Set `ANDROID_HOME` to the SDK directory, then run from `android/`:
+
+```powershell
+gradle assembleDebug lintDebug
+gradle connectedDebugAndroidTest
+```
+
+The signed APK is `build/outputs/apk/debug/BackupDancerAndroid-debug.apk`. Keep building with the same signing key to install updates over this APK and retain its Google registration. The connected tests use an Android emulator or test phone and simulate the Drive server; they don't require a Google account.
+
+## Enable Google Drive for a signed build
+
+In the existing Backup Dancer Google Cloud project (or a dedicated test project), enable the Google Drive API and configure the `https://www.googleapis.com/auth/drive.file` scope. If the OAuth audience is in Testing, add the Google account you'll use to the test users.
+
+In **Google Auth Platform → Clients**, create an **Android** OAuth client for package `com.backupdancer.android`. Use the signing certificate **SHA-1** of the APK you're installing:
+
+```powershell
+& "$env:ANDROID_HOME\build-tools\36.0.0\apksigner.bat" verify --print-certs `
+    build\outputs\apk\debug\BackupDancerAndroid-debug.apk
+```
+
+Use the certificate digest, not the public-key digest or the APK hash. The Android authorization flow uses the package and certificate; the app doesn't need a downloaded client JSON or a rebuild after registration. After installing, tap **Connect Google Drive**, then **Add backup**.
+
+## What to test
+
+- Add two jobs using different folders. **Pause**, **Resume**, and **Edit** apply to the selected job. Editing the destination moves the existing Drive folder on the next run. Removing the job leaves its Drive folder in place.
+- Each job has its own interval or manual-only mode (`0`), Wi-Fi setting, and exclusions. Android can defer a scheduled run. Wi-Fi-only jobs require a direct Wi-Fi connection and won't use cellular or a VPN as a fallback.
+- Stop an upload, reconnect, then sync again. The worker keeps the Drive file ID and, when the local file's metadata is available, resumes from the upload position confirmed by Drive.
+- Drive files remain by default when local files are removed. **Mirror local deletions** sends tracked files to Drive trash; a scan with no included files or more than 100 pending deletions requires approval.
+
+This first build is Google Drive only. It scans on a schedule rather than watching for changes in real time. Existing Drive folders are usable as parent folders only when visible to the app under `drive.file`. Local renames are treated as new paths, and mirror mode doesn't remove empty destination directories.
