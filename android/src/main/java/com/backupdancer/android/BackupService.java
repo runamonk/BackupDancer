@@ -52,7 +52,6 @@ public final class BackupService extends JobService {
         cancel(context, job.id());
         if (!job.settings().paused() && !job.settings().manualOnly()) {
             schedule(context, job, Trigger.PERIODIC);
-            runNow(context, job);
             if (job.settings().onChange()) schedule(context, job, Trigger.CHANGE);
         }
     }
@@ -79,6 +78,11 @@ public final class BackupService extends JobService {
         }
     }
 
+    static boolean tooSoon(long scheduled, long now, BackupStore.Settings settings) {
+        long since = now - scheduled;
+        return since >= 0 && since < settings.scanIntervalMinutes() * 30_000L;
+    }
+
     private static int scheduleId(int id, Trigger trigger) {
         // Keep the existing periodic and manual IDs when upgrading an installed app.
         return switch (trigger) {
@@ -92,6 +96,7 @@ public final class BackupService extends JobService {
         PersistableBundle extras = new PersistableBundle();
         extras.putInt("id", job.id());
         extras.putInt("revision", job.revision());
+        extras.putLong("scheduled", System.currentTimeMillis());
         JobInfo.Builder builder = new JobInfo.Builder(scheduleId(job.id(), trigger),
                 new ComponentName(context, BackupService.class)).setExtras(extras)
                 .setPersisted(trigger != Trigger.CHANGE)
@@ -128,6 +133,9 @@ public final class BackupService extends JobService {
         BackupStore.Job job = current(params);
         if (job == null) return false;
         int scheduledId = params.getJobId();
+        // Android runs a new periodic job right away. Saving a backup shouldn't start one, so skip that run.
+        if (scheduledId == scheduleId(job.id(), Trigger.PERIODIC)
+                && tooSoon(params.getExtras().getLong("scheduled"), System.currentTimeMillis(), job.settings())) return false;
         Future<?> task = WORKERS.submit(() -> {
             boolean retry = execute(job);
             main.post(() -> {

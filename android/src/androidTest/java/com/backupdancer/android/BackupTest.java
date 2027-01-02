@@ -66,6 +66,11 @@ public final class BackupTest {
         JobScheduler scheduler = context.getSystemService(JobScheduler.class);
         JobInfo automatic = scheduler.getPendingJob(camera.id() * 2);
         assertTrue(automatic.isPeriodic());
+        // Saving a backup doesn't start it.
+        assertNull(scheduler.getPendingJob(camera.id() * 2 + 1));
+        long scheduled = automatic.getExtras().getLong("scheduled");
+        assertTrue(BackupService.tooSoon(scheduled, scheduled + 1_000, camera.settings()));
+        assertFalse(BackupService.tooSoon(scheduled, scheduled + 3_600_000, camera.settings()));
         if (android.os.Build.VERSION.SDK_INT >= 31) {
             assertTrue(automatic.getRequiredNetwork().hasTransport(NetworkCapabilities.TRANSPORT_WIFI));
         }
