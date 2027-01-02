@@ -26,9 +26,8 @@ public interface IDriveClient
     Task<string> MoveAsync(string id, string name, string parentId, CancellationToken cancel);
     // Goes to the service's trash, never deleted for good. Missing items are ignored.
     Task TrashAsync(string id, CancellationToken cancel);
-    // What's in a folder, or null where the service can't say. Google only shows this app what it
-    // made, so it says null; Koofr lists everything, so files already there can be recognised.
-    Task<IReadOnlyList<DriveListing>?> ListAsync(string folderId, CancellationToken cancel);
+    // What's in a folder, oldest first in Google. Google only shows this app what it made.
+    Task<IReadOnlyList<DriveListing>> ListAsync(string folderId, CancellationToken cancel);
     // False when the item is gone or in the trash.
     Task<bool> ExistsAsync(string id, CancellationToken cancel);
 }

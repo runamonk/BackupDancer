@@ -83,7 +83,22 @@ public sealed class GoogleDriveClient(DriveService service) : IDriveClient
 
     public string Name => "Google Drive";
 
-    public Task<IReadOnlyList<DriveListing>?> ListAsync(string folderId, CancellationToken cancel) => Task.FromResult<IReadOnlyList<DriveListing>?>(null);
+    public async Task<IReadOnlyList<DriveListing>> ListAsync(string folderId, CancellationToken cancel)
+    {
+        var request = service.Files.List();
+        request.Q = $"'{Quote(folderId)}' in parents and trashed = false";
+        request.Fields = "nextPageToken, files(id, name, mimeType, size, md5Checksum)";
+        request.OrderBy = "createdTime";
+        request.PageSize = 1000;
+        var items = new List<DriveListing>();
+        do
+        {
+            var page = await Retry(() => request.ExecuteAsync(cancel), cancel, folderId);
+            items.AddRange((page.Files ?? []).Select(f => new DriveListing(f.Id, f.Name, f.MimeType == FolderType, f.Size ?? 0, f.Md5Checksum)));
+            request.PageToken = page.NextPageToken;
+        } while (request.PageToken != null);
+        return items;
+    }
 
     public async Task<string> MoveAsync(string id, string name, string parentId, CancellationToken cancel)
     {

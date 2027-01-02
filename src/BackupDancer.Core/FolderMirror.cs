@@ -317,6 +317,70 @@ public sealed class FolderMirror : IDisposable
         state.SetRoot(pairId, target);
     }
 
+    // Trashes identical copies and merges same-named folders, in Google Drive (Koofr can't have either).
+    // Copies whose contents differ are only reported. Call it with the mirror stopped.
+    public static async Task<(int Files, int Folders)> RemoveDuplicatesAsync(string destination, IDriveClient drive, SyncState state,
+        Action<string> log, Action<int> checkedFolders, CancellationToken cancel)
+    {
+        var tracked = state.TrackedIds();
+        int files = 0, folders = 0, seen = 0;
+
+        // Keeps the copy already tracked here, otherwise the oldest.
+        DriveListing Keeper(IEnumerable<DriveListing> copies) => copies.FirstOrDefault(c => tracked.Contains(c.Id)) ?? copies.First();
+
+        async Task<string> MergeAsync(List<DriveListing> copies, string path)
+        {
+            var keep = Keeper(copies);
+            foreach (var extra in copies.Where(c => c.Id != keep.Id))
+            {
+                foreach (var child in await drive.ListAsync(extra.Id, cancel))
+                    await drive.MoveAsync(child.Id, child.Name, keep.Id, cancel);
+                await drive.TrashAsync(extra.Id, cancel);
+                state.Repoint(extra.Id, keep.Id);
+                folders++;
+                log("Merged duplicate folder " + path);
+            }
+            return keep.Id;
+        }
+
+        async Task CleanAsync(string folderId, string path)
+        {
+            cancel.ThrowIfCancellationRequested();
+            var listing = await drive.ListAsync(folderId, cancel);
+            foreach (var named in listing.Where(l => !l.IsFolder && l.Md5 != null).GroupBy(l => l.Name, StringComparer.Ordinal))
+            {
+                var different = 0;
+                foreach (var same in named.GroupBy(l => (l.Size, l.Md5)))
+                {
+                    different++;
+                    var keep = Keeper(same);
+                    foreach (var extra in same.Where(c => c.Id != keep.Id))
+                    {
+                        await drive.TrashAsync(extra.Id, cancel);
+                        state.Repoint(extra.Id, keep.Id);
+                        files++;
+                        log("Removed duplicate " + path + named.Key);
+                    }
+                }
+                if (different > 1) log($"Left {different} different versions of {path}{named.Key}");
+            }
+            checkedFolders(++seen);
+            foreach (var named in listing.Where(l => l.IsFolder).GroupBy(l => l.Name, StringComparer.Ordinal))
+                await CleanAsync(await MergeAsync([.. named], path + named.Key), path + named.Key + "/");
+        }
+
+        // The destination and the folders above it can be doubled too.
+        var id = IDriveClient.Top;
+        foreach (var name in Segments(destination))
+        {
+            var copies = (await drive.ListAsync(id, cancel)).Where(l => l.IsFolder && l.Name == name).ToList();
+            if (copies.Count == 0) return (files, folders);
+            id = await MergeAsync(copies, name);
+        }
+        await CleanAsync(id, "");
+        return (files, folders);
+    }
+
     // A rename the watcher saw: one call to the service, even for a whole folder.
     private async Task<bool> TryRenameAsync(string from, string to, CancellationToken cancel)
     {
@@ -420,7 +484,7 @@ public sealed class FolderMirror : IDisposable
             catch (DriveItemMissingException) { _state.Remove(_pair, entry.Path); }
         }
 
-        var listings = new Dictionary<string, Dictionary<string, DriveListing>?>(PathRules.Comparer);
+        var listings = new Dictionary<string, ILookup<string, DriveListing>?>(PathRules.Comparer);
         var found = 0;
         foreach (var file in local.Values.Where(l => !l.IsDirectory).OrderBy(l => l.Path, StringComparer.OrdinalIgnoreCase))
         {
@@ -490,30 +554,32 @@ public sealed class FolderMirror : IDisposable
     private long _sentBefore;
 
     // A file already in the drive with the same name and content, say from rclone, is recorded as
-    // uploaded instead of being sent again. Each folder is listed once a pass. Google can't list, so
-    // this never matches there.
-    private async Task<bool> AlreadyThereAsync(LocalItem file, Dictionary<string, Dictionary<string, DriveListing>?> listings, CancellationToken cancel)
+    // uploaded instead of being sent again. Each folder is listed once a pass. Google only lists
+    // what this app uploaded.
+    private async Task<bool> AlreadyThereAsync(LocalItem file, Dictionary<string, ILookup<string, DriveListing>?> listings, CancellationToken cancel)
     {
         var parent = Parent(file.Path);
         if (!listings.TryGetValue(parent, out var listing))
         {
             try
             {
-                listing = (await _drive.ListAsync(await FolderIdAsync(parent, cancel), cancel))?
-                    .Where(l => !l.IsFolder && l.Md5 != null).DistinctBy(l => l.Name).ToDictionary(l => l.Name, StringComparer.Ordinal);
+                listing = (await _drive.ListAsync(await FolderIdAsync(parent, cancel), cancel))
+                    .Where(l => !l.IsFolder && l.Md5 != null).ToLookup(l => l.Name, StringComparer.Ordinal);
             }
             // The upload that follows sorts these out.
             catch (Exception e) when (e is DriveItemMissingException or DriveRejectedException) { listing = null; }
             listings[parent] = listing;
         }
         var name = Path.GetFileName(file.Path);
-        if (listing?.GetValueOrDefault(name) is not { } there || there.Size != file.Size) return false;
+        var candidates = listing?[name].Where(l => l.Size == file.Size).ToList();
+        if (candidates is not { Count: > 0 }) return false;
         SetStatus(MirrorState.Syncing, "Checking " + name);
         try
         {
             await using var stream = OpenRead(file.Path);
             var info = new FileInfo(Path.Combine(_root, file.Path));
-            if (await Md5Async(stream, cancel) != there.Md5) return false;
+            var md5 = await Md5Async(stream, cancel);
+            if (candidates.FirstOrDefault(l => l.Md5 == md5) is not { } there) return false;
             _state.Put(_pair, new SyncEntry(file.Path, there.Id, false, info.Length, info.LastWriteTimeUtc.Ticks, there.Md5));
             return true;
         }

@@ -202,10 +202,10 @@ public abstract class MirrorTests : IDisposable
         await Full();
 
         // Same size as c.txt but different content, so the checksum catches it.
-        Assert.Equal(_pathIds ? 2 : 4, _drive.Uploads);
+        Assert.Equal(2, _drive.Uploads);
         Assert.NotNull(progress);
         Assert.Equal(13L, progress.BytesDone);
-        Assert.Equal(_pathIds ? 5L : 13L, progress.BytesUploaded);
+        Assert.Equal(5L, progress.BytesUploaded);
         if (_pathIds)
         {
             Assert.Equal(new Dictionary<string, string> { ["my.files/a.txt"] = "same", ["my.files/docs/b.txt"] = "same", ["my.files/c.txt"] = "new!", ["my.files/d.txt"] = "d" },
@@ -611,6 +611,39 @@ public abstract class MirrorTests : IDisposable
         Assert.Equal(TimeSpan.FromMinutes(2), half.Remaining(start.AddMinutes(2)));
         Assert.Equal(0.5, half.Fraction);
         Assert.Null(new MirrorProgress(0, 10, 0, 100, start).Remaining(start.AddMinutes(5)));
+    }
+
+    [Fact]
+    public async Task RemovingDuplicatesKeepsOneOfEachAndDifferentVersions()
+    {
+        if (_pathIds) return; // Koofr can't have duplicates.
+        async Task<string> Folder(string name, string? parent)
+        {
+            // Straight into the fake, because CreateFolderAsync reuses names.
+            var item = new FakeDrive.Item { Id = "dup" + _drive.Items.Count, Name = name, Parent = parent, Folder = true };
+            _drive.Items[item.Id] = item;
+            return await Task.FromResult(item.Id);
+        }
+        async Task Put(string name, string text, string folder) =>
+            await _drive.UploadAsync(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(text)), name, folder, DateTime.UtcNow, null, None);
+
+        var first = await Folder("my.files", null);
+        var second = await Folder("my.files", null);
+        await Put("a.txt", "a", first);
+        await Put("a.txt", "a", first);
+        await Put("a.txt", "a", second);
+        await Put("b.txt", "one", first);
+        await Put("b.txt", "two", second);
+        await Put("c.txt", "c", await Folder("docs", second));
+
+        var removed = await FolderMirror.RemoveDuplicatesAsync("my.files", _drive, _state, _log.Add, _ => { }, None);
+
+        Assert.Equal((2, 1), removed);
+        Assert.Equal(["my.files", "my.files/docs"], _drive.Folders());
+        Assert.Equal(["my.files/a.txt", "my.files/b.txt", "my.files/b.txt", "my.files/docs/c.txt"],
+            _drive.Items.Values.Where(i => !i.Folder && !i.Trashed).Select(i =>
+                i.Parent == first ? "my.files/" + i.Name : "my.files/docs/" + i.Name).Order());
+        Assert.Contains(_log, l => l.Contains("different versions of b.txt"));
     }
 
     [Fact]

@@ -21,6 +21,8 @@ internal sealed class SyncService : IAsyncDisposable
     private GoogleDriveClient? _drive;
     private KoofrClient? _koofr;
     private bool? _koofrSignedIn;
+    // Folders having duplicates removed, and what their row says meanwhile. UI thread only.
+    private readonly Dictionary<string, (string Text, CancellationTokenSource Stop)> _cleanups = [];
 
     public GoogleAccount Account { get; } = new(Path.Combine(AppSettings.Folder, "auth"));
     public KoofrAccount Koofr { get; } = new(Path.Combine(AppSettings.Folder, "auth"));
@@ -53,7 +55,7 @@ internal sealed class SyncService : IAsyncDisposable
         foreach (var pair in settings.Folders ?? [])
         {
             // Folders for a service nobody is signed in to wait until someone is.
-            if (!pair.Enabled || Client(pair) is not { } drive) continue;
+            if (!pair.Enabled || _cleanups.ContainsKey(pair.Id) || Client(pair) is not { } drive) continue;
             var options = (pair.Job ?? new()).Resolve(settings.Sync ?? new());
             var mirror = new FolderMirror(pair.Id, pair.LocalPath, pair.DriveName, drive, _state, options with { SkippedFolders = pair.Skipped ?? [] });
             _names[pair.Id] = Path.GetFileName(Path.TrimEndingDirectorySeparator(pair.LocalPath));
@@ -81,6 +83,54 @@ internal sealed class SyncService : IAsyncDisposable
         foreach (var mirror in stopping) mirror.Dispose();
     }
 
+    public string? Cleanup(string pairId) => _cleanups.TryGetValue(pairId, out var cleanup) ? cleanup.Text : null;
+    public bool Cleaning => _cleanups.Count > 0;
+
+    public void StopCleanups()
+    {
+        foreach (var cleanup in _cleanups.Values) cleanup.Stop.Cancel();
+    }
+
+    // Stops this folder syncing while it runs; the caller starts it again.
+    public async Task RemoveDuplicatesAsync(FolderPair pair)
+    {
+        var drive = Client(pair) ?? throw new IOException($"Sign in to {MainWindow.Place(pair.To)} first.");
+        if (_cleanups.ContainsKey(pair.Id)) return;
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(pair.LocalPath));
+        using var stop = new CancellationTokenSource();
+        void Show(string text)
+        {
+            _cleanups[pair.Id] = (text, stop);
+            StatusChanged?.Invoke(pair.Id);
+        }
+        Show("Removing duplicates…");
+        try
+        {
+            if (_mirrors.Remove(pair.Id, out var mirror))
+            {
+                await mirror.StopAsync();
+                mirror.Dispose();
+            }
+            Write(name, "Looking for duplicates in " + drive.Name);
+            var (files, folders) = await Task.Run(() => FolderMirror.RemoveDuplicatesAsync(pair.DriveName, drive, _state,
+                text => Write(name, text),
+                count => Dispatcher.UIThread.Post(() => { if (_cleanups.ContainsKey(pair.Id)) Show($"Removing duplicates… {count:N0} folders checked"); }),
+                stop.Token));
+            Write(name, $"Duplicate cleanup done: {files:N0} files removed, {folders:N0} folders merged");
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { Write(name, "Duplicate cleanup stopped"); }
+        catch (Exception e)
+        {
+            Write(name, "Duplicate cleanup failed: " + e.Message);
+            throw;
+        }
+        finally
+        {
+            _cleanups.Remove(pair.Id);
+            StatusChanged?.Invoke(pair.Id);
+        }
+    }
+
     public async Task SignInAsync(AppSettings settings)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
@@ -91,6 +141,7 @@ internal sealed class SyncService : IAsyncDisposable
 
     public async Task SignOutAsync()
     {
+        StopCleanups();
         await StopAsync();
         await Account.SignOutAsync(CancellationToken.None);
         _drive = null;
@@ -157,6 +208,7 @@ internal sealed class SyncService : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        StopCleanups();
         await StopAsync();
         _state.Dispose();
     }

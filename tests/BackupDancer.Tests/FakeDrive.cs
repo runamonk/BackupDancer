@@ -110,13 +110,11 @@ internal sealed class FakeDrive(bool pathIds = false) : IDriveClient
         return Task.FromResult(IdOf(item));
     }
 
-    // Like Koofr in path mode; like Google (can't say) otherwise.
-    public Task<IReadOnlyList<DriveListing>?> ListAsync(string folderId, CancellationToken cancel)
+    public Task<IReadOnlyList<DriveListing>> ListAsync(string folderId, CancellationToken cancel)
     {
-        if (!pathIds) return Task.FromResult<IReadOnlyList<DriveListing>?>(null);
         var parent = Parent(folderId);
         lock (Items)
-            return Task.FromResult<IReadOnlyList<DriveListing>?>(Items.Values.Where(i => i.Parent == parent && !IsTrashed(i))
+            return Task.FromResult<IReadOnlyList<DriveListing>>(Items.Values.Where(i => i.Parent == parent && !IsTrashed(i))
                 .Select(i => new DriveListing(IdOf(i), i.Name, i.Folder, i.Content.Length, i.Folder ? null : Md5(i.Content))).ToList());
     }
 

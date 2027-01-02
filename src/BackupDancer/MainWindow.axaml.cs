@@ -21,7 +21,7 @@ public partial class MainWindow : Window
     private AppSettings _settings = AppSettings.Read();
     private readonly ObservableCollection<string> _activity = [];
     private readonly Dictionary<string, Row> _rows = [];
-    private sealed record Row(TextBlock Status, Button Allow, Button Sync, ProgressBar Bar, TextBlock Detail);
+    private sealed record Row(TextBlock Status, Button Allow, Button Sync, Button More, ProgressBar Bar, TextBlock Detail);
     private sealed record FolderChoice(string Local, string Drive, string[] Skipped, Destination To, JobSettings Job);
     private bool _quitting;
     private Func<Task>? _noticeAction;
@@ -100,6 +100,7 @@ public partial class MainWindow : Window
     internal async Task TogglePauseAsync()
     {
         Save(_settings with { Paused = !_settings.Paused });
+        if (_settings.Paused) _sync.StopCleanups();
         UpdatePauseButton();
         await Run(() => _settings.Paused ? _sync.StopAsync() : _sync.StartAsync(_settings));
         RefreshStatus();
@@ -170,7 +171,7 @@ public partial class MainWindow : Window
             };
             row.Bind(Border.BorderBrushProperty, new DynamicResourceExtension("AppLineBrush"));
             FolderList.Children.Add(row);
-            _rows[pair.Id] = new Row(status, allow, sync, bar, detail);
+            _rows[pair.Id] = new Row(status, allow, sync, more, bar, detail);
         }
         RefreshStatus();
     }
@@ -196,6 +197,8 @@ public partial class MainWindow : Window
             Process.Start(new ProcessStartInfo(pair.LocalPath) { UseShellExecute = true });
             return Task.CompletedTask;
         });
+        // Koofr can't hold two things with the same name.
+        if (pair.To == Destination.GoogleDrive) Item("Remove duplicates…", () => RemoveDuplicates(pair));
         menu.Items.Add(new Separator());
         Item("Remove…", () => RemoveFolder(pair));
         return menu;
@@ -210,6 +213,16 @@ public partial class MainWindow : Window
             $"They go to {Place(pair.To)}'s trash, where they can be restored{(pair.To == Destination.GoogleDrive ? " for 30 days" : "")}.\n\nIf this looks wrong, for example the folder's drive isn't plugged in, choose Cancel. Nothing is deleted until you allow it.",
             "Allow")) return;
         mirror.ApproveDeletes();
+    }
+
+    private async Task RemoveDuplicates(FolderPair pair)
+    {
+        if (!await Confirm("Remove duplicates",
+            $"Check {DrivePath(pair)} for duplicates? Extra copies of identical files go to Google Drive's trash, where they can be restored for 30 days, " +
+            "and folders with the same name are merged. Files with the same name but different contents are left alone.\n\n" +
+            "This folder doesn't sync while it runs, and a big one can take a while.", "Remove duplicates")) return;
+        try { await _sync.RemoveDuplicatesAsync(pair); }
+        finally { await RestartSync(); }
     }
 
     private async void AddFolder_Click(object? sender, RoutedEventArgs e) => await Run(async () =>
@@ -391,8 +404,8 @@ public partial class MainWindow : Window
         if (!await Confirm("Remove folder",
             $"Stop copying {pair.LocalPath} to {Place(pair.To)}? Nothing is deleted: what's already in {DrivePath(pair)} stays there. " +
             (pair.To == Destination.GoogleDrive
-                ? "If you add the folder again later, give it a new place or delete the old copy first. Google Drive allows duplicate names, " +
-                  "so everything would be uploaded a second time next to the old files."
+                ? "If you add the folder again later in the same place, files that haven't changed are recognised and not uploaded again. " +
+                  "Changed ones are uploaded next to the old ones, because Google Drive allows duplicate names."
                 : "If you add the folder again later in the same place, everything is uploaded again over the old copy."), "Remove")) return;
         Save(_settings with { Folders = (_settings.Folders ?? []).Where(p => p.Id != pair.Id).ToArray() });
         BuildFolderRows();
@@ -409,13 +422,15 @@ public partial class MainWindow : Window
             if (!_rows.TryGetValue(pair.Id, out var row)) continue;
             _sync.Mirrors.TryGetValue(pair.Id, out var mirror);
             var status = mirror?.Status;
-            row.Status.Text = _settings.Paused ? "Paused"
+            var cleanup = _sync.Cleanup(pair.Id);
+            row.Sync.IsEnabled = row.More.IsEnabled = cleanup == null;
+            row.Status.Text = cleanup ?? (_settings.Paused ? "Paused"
                 : !pair.Enabled ? "This folder is paused"
                 : !SignedIn(pair.To) ? $"Waiting for {(pair.To == Destination.Koofr ? "Koofr" : "Google")} sign-in"
                 : status == null ? "Starting…"
                 : status.State == MirrorState.Idle && status.LastSyncUtc is { } last ? $"{status.Text} · checked {last.ToLocalTime():t}"
                 : status.State == MirrorState.Error && status.RetryAtUtc is { } retry ? $"{status.Text} Trying again at {retry.ToLocalTime():t}."
-                : status.Text;
+                : status.Text);
             var error = status?.State == MirrorState.Error;
             if (error) row.Status.Bind(TextBlock.ForegroundProperty, new DynamicResourceExtension("AppErrorBrush"));
             else row.Status.ClearValue(TextBlock.ForegroundProperty);
@@ -439,7 +454,8 @@ public partial class MainWindow : Window
 
         var states = _sync.Mirrors.Values.Select(m => m.Status).ToList();
         var waiting = folders.Any(p => p.Enabled && !SignedIn(p.To));
-        OverallStatus = _settings.Paused ? "Paused"
+        OverallStatus = _sync.Cleaning ? "Removing duplicates…"
+            : _settings.Paused ? "Paused"
             : waiting || folders.Length == 0 && !_sync.SignedIn && !_sync.KoofrSignedIn ? "Not signed in"
             : folders.Length == 0 ? "No folders yet"
             : states.Count(s => s.State == MirrorState.Error) is > 0 and var errors ? $"Problem with {errors} {(errors == 1 ? "folder" : "folders")}"

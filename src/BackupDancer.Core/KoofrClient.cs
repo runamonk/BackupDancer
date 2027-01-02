@@ -96,7 +96,7 @@ public sealed class KoofrClient(KoofrAccount account) : IDriveClient
         using var _ = await SendAsync(mount => new HttpRequestMessage(HttpMethod.Delete, Files(mount, "remove", id)), null, cancel);
     }
 
-    public async Task<IReadOnlyList<DriveListing>?> ListAsync(string folderId, CancellationToken cancel)
+    public async Task<IReadOnlyList<DriveListing>> ListAsync(string folderId, CancellationToken cancel)
     {
         var folder = PathOf(folderId);
         using var response = await SendAsync(mount => new HttpRequestMessage(HttpMethod.Get, Files(mount, "list", folder)), folderId, cancel);

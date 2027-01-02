@@ -152,8 +152,9 @@ it running; **Quit** is in the tray icon's menu.
   overwrites it. Files deleted there are uploaded again the next time they change locally. If the
   whole folder is deleted or trashed there, it's uploaded again from scratch.
 - **Google Drive allows duplicate names.** If you remove a folder from the app and add it back to the same
-  place, everything is uploaded again next to the old copies. Delete the old one in Drive first, or
-  pick a new place.
+  place, unchanged files are recognised and not uploaded again, but changed ones are uploaded next to the
+  old ones. **⋯ → Remove duplicates…** sends extra copies of identical files to the trash and merges
+  folders with the same name. Run it on the computer that backs up that folder.
 - **Send each folder to each place from one computer only.** Syncthing gives every computer the same
   folder; two copies of this app sending it to the same place would both upload the same changes. One
   computer to Google Drive and another to Koofr is fine.

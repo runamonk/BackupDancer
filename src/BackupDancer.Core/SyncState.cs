@@ -125,6 +125,27 @@ public sealed class SyncState : IDisposable
         }
     }
 
+    // Every ID any folder is using.
+    public HashSet<string> TrackedIds()
+    {
+        lock (_lock)
+        {
+            using var command = Command("SELECT drive_id FROM items UNION SELECT drive_id FROM roots");
+            using var reader = command.ExecuteReader();
+            var ids = new HashSet<string>();
+            while (reader.Read()) ids.Add(reader.GetString(0));
+            return ids;
+        }
+    }
+
+    // One copy of a duplicate was removed; whatever pointed at it now points at the one kept.
+    public void Repoint(string from, string to)
+    {
+        lock (_lock)
+            Command("UPDATE items SET drive_id = $to WHERE drive_id = $from; UPDATE roots SET drive_id = $to WHERE drive_id = $from",
+                ("$from", from), ("$to", to)).ExecuteNonQuery();
+    }
+
     // Koofr ignores case in paths, so this does too.
     private static string Rewrite(string id, string from, string to) =>
         string.Equals(id, from, StringComparison.OrdinalIgnoreCase) ? to
