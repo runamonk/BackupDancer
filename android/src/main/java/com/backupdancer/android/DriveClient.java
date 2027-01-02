@@ -20,7 +20,7 @@ import java.util.function.LongConsumer;
 class DriveClient {
     private static final String API = "https://www.googleapis.com/drive/v3/";
     private static final String UPLOAD = "https://www.googleapis.com/upload/drive/v3/";
-    private static final String FOLDER = "application/vnd.google-apps.folder";
+    static final String FOLDER = "application/vnd.google-apps.folder";
     private static final int CHUNK = 1024 * 1024;
     private static final Object PARENT_LOCK = new Object();
 
@@ -83,8 +83,16 @@ class DriveClient {
     }
 
     JSONObject file(String id) throws Exception {
+        return file(id, "id,name,trashed,parents");
+    }
+
+    JSONObject checksum(String id) throws Exception {
+        return file(id, "trashed,size,sha256Checksum");
+    }
+
+    private JSONObject file(String id, String fields) throws Exception {
         try {
-            JSONObject result = json("GET", API + "files/" + id + "?fields=id,name,trashed,parents", null);
+            JSONObject result = json("GET", API + "files/" + id + "?fields=" + fields, null);
             return result.optBoolean("trashed") ? null : result;
         } catch (Rejected error) {
             if (error.code != 404) throw error;
@@ -92,6 +100,27 @@ class DriveClient {
         }
     }
 
+    JSONObject writableFolder(String id) throws Exception {
+        JSONObject folder;
+        try {
+            folder = json("GET", API + "files/" + Uri.encode(id)
+                    + "?supportsAllDrives=true&fields=id,name,mimeType,driveId,trashed,capabilities(canAddChildren)", null);
+        } catch (Rejected rejected) {
+            if (rejected.code != 404 && rejected.code != 403) throw rejected;
+            throw new IOException("Backup Dancer can’t open this Drive folder. Choose it again or use a My Drive path.");
+        }
+        if (!FOLDER.equals(folder.optString("mimeType")) || folder.optBoolean("trashed")) {
+            throw new IOException("Choose an existing Google Drive folder.");
+        }
+        if (!folder.optString("driveId").isEmpty()) {
+            throw new IOException("Choose a folder in My Drive. Shared drives are not supported.");
+        }
+        JSONObject permissions = folder.optJSONObject("capabilities");
+        if (permissions == null || !permissions.optBoolean("canAddChildren")) {
+            throw new IOException("You don’t have permission to add files to this Drive folder.");
+        }
+        return folder;
+    }
     String parent(String parent, String name) throws Exception {
         synchronized (PARENT_LOCK) {
             String escaped = name.replace("\\", "\\\\").replace("'", "\\'");

@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.net.NetworkCapabilities;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.SystemClock;
 
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -208,7 +209,7 @@ public final class BackupTest {
     @Test public void changeModeWatchesTheFolderProviderAndMediaStoreUntilPaused() {
         BackupStore.Job job = store.save(0, new BackupStore.Settings("Changes",
                 "content://com.android.externalstorage.documents/tree/primary%3ADCIM%2FCamera",
-                testPath + "/Changes", false, true, 60, true, false, ""));
+                testPath + "/Changes", false, true, 60, true, false, "", "", "", false));
         jobs.add(job.id());
         JobScheduler scheduler = context.getSystemService(JobScheduler.class);
         BackupService.configure(context, job);
@@ -227,6 +228,75 @@ public final class BackupTest {
         BackupService.configure(context, store.pause(job.id(), true));
         assertNull(scheduler.getPendingJob(changeJobId));
         assertNull(scheduler.getPendingJob(job.id() * 2));
+    }
+
+    @Test public void pickedDriveFolderIsTheDestinationAndCanBeEditedToUseASubfolder() throws Exception {
+        FakeDrive drive = new FakeDrive();
+        drive.folder("selected", "root", "Family Photos");
+        drive.move("unrelated", null, "selected", "leave-alone.jpg");
+        BackupStore.Settings settings = new BackupStore.Settings("Camera", "test-uri", "",
+                false, true, 0, false, false, "", "selected", "Family Photos", false);
+        BackupStore.Job job = store.save(0, settings);
+        jobs.add(job.id());
+        Tree source = new Tree("photo.jpg");
+        cameraRun(drive, source, job);
+        String firstCopy = store.items(job.id()).get("photo.jpg").remote();
+        assertEquals("selected", drive.parentOf(firstCopy));
+        assertEquals("Family Photos", store.job(job.id()).settings().destinationLabel());
+        assertNull(store.items(job.id()).get(""));
+
+        BackupStore.Job edited = store.save(job.id(), new BackupStore.Settings("Camera", "test-uri", "2027/Camera",
+                false, true, 0, false, false, "", "selected", "Family Photos", false));
+        cameraRun(drive, source, edited);
+        String newRoot = store.items(edited.id()).get("").remote();
+        assertEquals("selected/2027", drive.parentOf(newRoot));
+        assertEquals(newRoot, drive.parentOf(store.items(edited.id()).get("photo.jpg").remote()));
+        assertEquals("selected", drive.parentOf(firstCopy));
+        assertEquals("selected", drive.parentOf("unrelated"));
+        assertEquals("root", drive.parentOf("selected"));
+    }
+
+    @Test public void pickerRequiresOneFolderId() throws Exception {
+        Bundle result = new Bundle();
+        result.putString("picked_file_ids", " folder-id ");
+        assertEquals("folder-id", DriveFolderPicker.folderId(result));
+        result.putString("picked_file_ids", "folder-id,other-id");
+        assertThrows(IOException.class, () -> DriveFolderPicker.folderId(result));
+        assertThrows(IOException.class, () -> DriveFolderPicker.folderId(null));
+    }
+
+    @Test public void moveKeepsSourceUntilDriveCopyIsVerifiedAndRetriesWithoutReuploading() throws Exception {
+        BackupStore.Job job = store.save(0, new BackupStore.Settings("Move", "test-uri", testPath + "/Move",
+                false, true, 0, false, false, "", "", "", true));
+        jobs.add(job.id());
+        FakeDrive drive = new FakeDrive();
+        Tree source = new Tree("archive.jpg");
+        drive.retryChecksum = true;
+        assertThrows(DriveClient.RetryLater.class, () -> cameraRun(drive, source, job));
+        assertTrue(source.entries.containsKey("archive.jpg"));
+        assertTrue(store.items(job.id()).get("archive.jpg").pendingMove());
+        BackupRun.Outcome outcome = new BackupRun(context, store.job(job.id()), drive, source).run();
+        assertEquals(0, outcome.uploaded());
+        assertFalse(source.entries.containsKey("archive.jpg"));
+        assertEquals(1, drive.count("archive.jpg"));
+
+        source.add("keep.jpg");
+        drive.badChecksum = true;
+        outcome = new BackupRun(context, store.job(job.id()), drive, source).run();
+        assertTrue(source.entries.containsKey("keep.jpg"));
+        assertFalse(outcome.issue().isEmpty());
+        assertFalse(store.items(job.id()).get("keep.jpg").pendingMove());
+    }
+
+    @Test public void unchangedLocalFileIsNotUploadedAgainWhenDeletedFromDrive() throws Exception {
+        BackupStore.Job job = add("Keep", true, 0, false);
+        FakeDrive drive = new FakeDrive();
+        Tree source = new Tree("deleted-remotely.jpg");
+        cameraRun(drive, source, job);
+        drive.trash(store.items(job.id()).get("deleted-remotely.jpg").remote());
+        BackupRun.Outcome outcome = new BackupRun(context, store.job(job.id()), drive, source).run();
+        assertEquals(0, outcome.uploaded());
+        assertEquals(0, drive.count("deleted-remotely.jpg"));
     }
 
     @Test public void resumedUploadStartsAtTheByteDriveConfirmed() throws Exception {
@@ -268,7 +338,8 @@ public final class BackupTest {
     }
 
     private BackupStore.Settings settings(String name, boolean paused, boolean wifi, int minutes, boolean mirror) {
-        return new BackupStore.Settings(name, "test-uri", testPath + "/" + name, paused, wifi, minutes, false, mirror, "");
+        return new BackupStore.Settings(name, "test-uri", testPath + "/" + name,
+                paused, wifi, minutes, false, mirror, "", "", "", false);
     }
 
     private static final class Tree extends DocumentTree {
@@ -285,12 +356,15 @@ public final class BackupTest {
 
         @Override Map<String, Entry> scan() { return entries; }
         @Override InputStream open(Entry entry) { return new ByteArrayInputStream(new byte[]{1}); }
+        @Override boolean removeUnchanged(Entry entry) { return entries.remove(entry.path()) != null; }
     }
 
     private static final class FakeDrive extends DriveClient {
         final Map<String, JSONObject> files = new LinkedHashMap<>();
         int next;
         boolean dropAfterWrite;
+        boolean retryChecksum;
+        boolean badChecksum;
         Runnable afterWrite;
         String resumed;
 
@@ -303,6 +377,23 @@ public final class BackupTest {
         @Override String id() { return Integer.toString(++next); }
         @Override String parent(String parent, String name) { return parent + "/" + name; }
         @Override JSONObject file(String id) { return files.get(id); }
+        @Override JSONObject checksum(String id) throws Exception {
+            if (retryChecksum) {
+                retryChecksum = false;
+                throw new RetryLater("Waiting for the Drive copy");
+            }
+            if (!files.containsKey(id)) return null;
+            String good = "4bf5122f344554c53bde2ebb8cd2b7e3d1600ad631c385a5d7cce23c7785459a";
+            return new JSONObject().put("size", 1).put("sha256Checksum", badChecksum ? "0" + good.substring(1) : good);
+        }
+        @Override JSONObject writableFolder(String id) throws Exception {
+            if (!files.containsKey(id)) throw new IOException("Missing folder: " + id);
+            return new JSONObject().put("id", id);
+        }
+
+        String parentOf(String id) throws Exception {
+            return files.get(id).getJSONArray("parents").getString(0);
+        }
 
         @Override void folder(String id, String parent, String name) throws Exception {
             move(id, null, parent, name);

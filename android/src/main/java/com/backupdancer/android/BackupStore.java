@@ -14,13 +14,22 @@ import java.util.Map;
 
 final class BackupStore extends SQLiteOpenHelper {
     record Settings(String name, String source, String destination, boolean paused, boolean wifi,
-                    int minutes, boolean onChange, boolean mirror, String exclusions) {
+                    int minutes, boolean onChange, boolean mirror, String exclusions, String driveParent,
+                    String driveParentName, boolean moveFiles) {
         boolean manualOnly() { return !onChange && minutes == 0; }
         int scanIntervalMinutes() { return onChange ? 60 : minutes; }
+        String destinationLabel() {
+            if (driveParent.isEmpty()) return destination;
+            return destination.isEmpty() ? driveParentName : driveParentName + " / " + destination;
+        }
     }
     record Job(int id, int revision, Settings settings, String placed, String status, long success,
                String pending, String approved) {}
-    record Item(String path, String remote, boolean folder, long size, long modified) {}
+    record Item(String path, String remote, boolean folder, long size, long modified, boolean pendingMove) {
+        Item(String path, String remote, boolean folder, long size, long modified) {
+            this(path, remote, folder, size, modified, false);
+        }
+    }
     record Session(String remote, long size, long modified, String url) {}
 
     private static BackupStore instance;
@@ -31,7 +40,7 @@ final class BackupStore extends SQLiteOpenHelper {
     }
 
     private BackupStore(Context context) {
-        super(context, "backups.db", null, 3);
+        super(context, "backups.db", null, 5);
         setWriteAheadLoggingEnabled(true);
     }
 
@@ -44,22 +53,29 @@ final class BackupStore extends SQLiteOpenHelper {
                 CREATE TABLE jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, revision INTEGER NOT NULL DEFAULT 1,
                 name TEXT NOT NULL, source TEXT NOT NULL, destination TEXT NOT NULL, paused INTEGER NOT NULL,
                 wifi INTEGER NOT NULL, minutes INTEGER NOT NULL, on_change INTEGER NOT NULL DEFAULT 0,
-                mirror INTEGER NOT NULL, exclusions TEXT NOT NULL,
+                mirror INTEGER NOT NULL, exclusions TEXT NOT NULL, move_files INTEGER NOT NULL DEFAULT 0,
+                drive_parent TEXT NOT NULL DEFAULT '', drive_parent_name TEXT NOT NULL DEFAULT '',
                 placed TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT '', success INTEGER NOT NULL DEFAULT 0,
                 pending TEXT NOT NULL DEFAULT '', approved TEXT NOT NULL DEFAULT '')
                 """);
         db.execSQL("""
                 CREATE TABLE items(job INTEGER NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
                 path TEXT NOT NULL, remote TEXT NOT NULL, folder INTEGER NOT NULL, size INTEGER NOT NULL,
-                modified INTEGER NOT NULL, PRIMARY KEY(job, path))
+                modified INTEGER NOT NULL, pending_move INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(job, path))
                 """);
         createSessions(db);
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int from, int to) {
-        if (from < 1 || to != 3) throw new IllegalStateException("Unsupported backup database version: " + from);
+        if (from < 1 || to != 5) throw new IllegalStateException("Unsupported backup database version: " + from);
         if (from == 1) createSessions(db);
-        db.execSQL("ALTER TABLE jobs ADD COLUMN on_change INTEGER NOT NULL DEFAULT 0");
+        if (from < 3) db.execSQL("ALTER TABLE jobs ADD COLUMN on_change INTEGER NOT NULL DEFAULT 0");
+        if (from < 4) {
+            db.execSQL("ALTER TABLE jobs ADD COLUMN drive_parent TEXT NOT NULL DEFAULT ''");
+            db.execSQL("ALTER TABLE jobs ADD COLUMN drive_parent_name TEXT NOT NULL DEFAULT ''");
+        }
+        db.execSQL("ALTER TABLE jobs ADD COLUMN move_files INTEGER NOT NULL DEFAULT 0");
+        db.execSQL("ALTER TABLE items ADD COLUMN pending_move INTEGER NOT NULL DEFAULT 0");
     }
 
     private void createSessions(SQLiteDatabase db) {
@@ -71,9 +87,13 @@ final class BackupStore extends SQLiteOpenHelper {
     }
 
     synchronized Job save(int id, Settings settings) {
+        if (settings.moveFiles && settings.mirror) {
+            throw new IllegalArgumentException("Move files and mirror local deletions can’t be used together.");
+        }
         for (Job other : jobs()) {
             String path = other.settings.destination;
-            if (other.id != id && (path.equals(settings.destination)
+            if (other.id != id && other.settings.driveParent.equals(settings.driveParent)
+                    && (path.isEmpty() || settings.destination.isEmpty() || path.equals(settings.destination)
                     || path.startsWith(settings.destination + "/") || settings.destination.startsWith(path + "/"))) {
                 throw new IllegalArgumentException("Each backup needs a separate Drive destination.");
             }
@@ -88,6 +108,9 @@ final class BackupStore extends SQLiteOpenHelper {
         values.put("on_change", settings.onChange);
         values.put("mirror", settings.mirror);
         values.put("exclusions", settings.exclusions);
+        values.put("drive_parent", settings.driveParent);
+        values.put("drive_parent_name", settings.driveParentName);
+        values.put("move_files", settings.moveFiles);
         values.put("status", "");
         values.put("pending", "");
         values.put("approved", "");
@@ -102,8 +125,10 @@ final class BackupStore extends SQLiteOpenHelper {
             try {
                 db.update("jobs", values, "id=?", args(id));
                 if (!previous.settings.source.equals(settings.source)) {
-                    db.execSQL("UPDATE items SET size=-1 WHERE job=? AND folder=0", new Object[]{id});
+                    db.execSQL("UPDATE items SET size=-1, pending_move=0 WHERE job=? AND folder=0", new Object[]{id});
                     db.delete("sessions", "job=?", args(id));
+                } else if (!settings.moveFiles && previous.settings.moveFiles) {
+                    db.execSQL("UPDATE items SET pending_move=0 WHERE job=?", new Object[]{id});
                 }
                 db.setTransactionSuccessful();
             } finally {
@@ -146,7 +171,8 @@ final class BackupStore extends SQLiteOpenHelper {
         return new Job((int) number(cursor, "id"), (int) number(cursor, "revision"),
                 new Settings(text(cursor, "name"), text(cursor, "source"), text(cursor, "destination"),
                         flag(cursor, "paused"), flag(cursor, "wifi"), (int) number(cursor, "minutes"), flag(cursor, "on_change"),
-                        flag(cursor, "mirror"), text(cursor, "exclusions")),
+                        flag(cursor, "mirror"), text(cursor, "exclusions"),
+                        text(cursor, "drive_parent"), text(cursor, "drive_parent_name"), flag(cursor, "move_files")),
                 text(cursor, "placed"), text(cursor, "status"), number(cursor, "success"),
                 text(cursor, "pending"), text(cursor, "approved"));
     }
@@ -156,7 +182,7 @@ final class BackupStore extends SQLiteOpenHelper {
         try (Cursor cursor = getReadableDatabase().query("items", null, "job=?", args(id), null, null, "path")) {
             while (cursor.moveToNext()) {
                 Item item = new Item(text(cursor, "path"), text(cursor, "remote"), flag(cursor, "folder"),
-                        number(cursor, "size"), number(cursor, "modified"));
+                        number(cursor, "size"), number(cursor, "modified"), flag(cursor, "pending_move"));
                 result.put(item.path, item);
             }
         }
@@ -172,6 +198,7 @@ final class BackupStore extends SQLiteOpenHelper {
         values.put("folder", item.folder);
         values.put("size", item.size);
         values.put("modified", item.modified);
+        values.put("pending_move", item.pendingMove);
         SQLiteDatabase db = getWritableDatabase();
         String[] key = {Integer.toString(job.id), item.path};
         if (db.update("items", values, "job=? AND path=?", key) == 0) db.insertOrThrow("items", null, values);
@@ -209,9 +236,22 @@ final class BackupStore extends SQLiteOpenHelper {
     }
 
     synchronized void resetItems(Job job) throws InterruptedIOException {
+        resetItems(job, "");
+    }
+
+    synchronized void resetItems(Job job, String newLocation) throws InterruptedIOException {
         check(job);
-        getWritableDatabase().delete("items", "job=?", args(job.id));
-        update(job, "placed", "");
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete("items", "job=?", args(job.id));
+            ContentValues values = new ContentValues();
+            values.put("placed", newLocation);
+            db.update("jobs", values, "id=?", args(job.id));
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 
     synchronized void update(Job job, String column, String value) throws InterruptedIOException {

@@ -1,6 +1,10 @@
 <resources>
     <string name="source_label">Source: %1$s</string>
     <string name="default_destination">Backup Dancer/%1$s</string>
+    <string name="drive_path_from_root">Type a path from My Drive, or browse to an existing folder.</string>
+    <string name="drive_path_from_folder">Selected: %1$s. Leave the path blank to back up directly here.</string>
+    <string name="drive_path_example">Backups/Camera</string>
+    <string name="drive_optional_subfolder">Optional subfolder path</string>
     <string name="background_allowed">Automatic jobs can run when the app is closed.</string>
     <string name="background_restricted">Android is restricting background work. Check app settings.</string>
     <string name="notifications_allowed">Choose which backup notifications you want.</string>

@@ -100,6 +100,25 @@ class DocumentTree {
         }
     }
 
+    boolean removeUnchanged(Entry entry) throws IOException {
+        // The provider must report enough information to recheck the document after hashing it.
+        if (entry.size < 0 || entry.modified <= 0) return false;
+        try (Cursor cursor = resolver.query(entry.uri, COLUMNS, null, null, null)) {
+            if (cursor == null || !cursor.moveToFirst() || cursor.isNull(3) || cursor.isNull(4)
+                    || !entry.name.equals(cursor.getString(1)) || Document.MIME_TYPE_DIR.equals(cursor.getString(2))
+                    || cursor.getLong(3) != entry.size || cursor.getLong(4) != entry.modified
+                    || (cursor.getInt(5) & Document.FLAG_SUPPORTS_DELETE) == 0) return false;
+        } catch (SecurityException error) {
+            return false;
+        }
+        check.run();
+        try {
+            return DocumentsContract.deleteDocument(resolver, entry.uri);
+        } catch (SecurityException | FileNotFoundException | UnsupportedOperationException error) {
+            return false;
+        }
+    }
+
     static List<Pattern> compile(String exclusions) {
         List<Pattern> result = new ArrayList<>();
         for (String rule : exclusions.split("\\r?\\n")) {

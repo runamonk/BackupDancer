@@ -56,6 +56,7 @@ import java.util.Map;
 
 public final class MainActivity extends ComponentActivity {
     private static final int READ = Intent.FLAG_GRANT_READ_URI_PERMISSION;
+    private static final int WRITE = Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
     private static final int CHANGE = 0;
     private static final int INTERVAL = 1;
     private static final int MANUAL = 2;
@@ -77,7 +78,10 @@ public final class MainActivity extends ComponentActivity {
     private int editing = -1;
     private String source = "";
     private String pickedGrant = "";
+    private boolean pickerWantsWrite;
     private DriveConnection drive;
+    private DriveFolderPicker drivePicker;
+    private DriveFolderPicker.Folder driveFolder;
     private Button driveButton;
     private TextView driveStatus;
     private TextView backgroundStatus;
@@ -86,11 +90,16 @@ public final class MainActivity extends ComponentActivity {
     private AlertDialog notificationDialog;
     private EditText name;
     private EditText destination;
+    private TextView driveFolderLabel;
+    private TextView pickerMessage;
+    private Button browseDrive;
+    private Button useDriveRoot;
     private Spinner schedule;
     private EditText interval;
     private EditText exclusions;
     private CheckBox wifi;
     private CheckBox mirror;
+    private CheckBox moveFiles;
     private Button sourceButton;
     private final OnBackPressedCallback editingBack = new OnBackPressedCallback(false) {
         @Override public void handleOnBackPressed() { closeEditor(); }
@@ -100,6 +109,16 @@ public final class MainActivity extends ComponentActivity {
                     result -> pickedFolder(result.getResultCode(), result.getData()));
     private final ActivityResultLauncher<String> notificationPermission =
             registerForActivityResult(new ActivityResultContracts.RequestPermission(), result -> updateNotificationStatus());
+    private final ActivityResultLauncher<IntentSenderRequest> destinationPicker =
+            registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), result -> {
+                if (editing < 0) return;
+                Intent data = result.getData();
+                if (data != null && data.hasExtra(ActivityResultContracts.StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION)) {
+                    drivePicker.fail("Android could not open Google’s folder picker.");
+                } else {
+                    drivePicker.result(result.getResultCode(), data);
+                }
+            });
     private final ActivityResultLauncher<IntentSenderRequest> driveConsent =
             registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), result -> {
                 Intent data = result.getData();
@@ -122,13 +141,17 @@ public final class MainActivity extends ComponentActivity {
         getOnBackPressedDispatcher().addCallback(this, editingBack);
         store = BackupStore.get(this);
         drive = new ViewModelProvider(this).get(DriveConnection.class);
+        drivePicker = new ViewModelProvider(this).get(DriveFolderPicker.class);
         for (BackupStore.Job job : store.jobs()) safelySchedule(() -> BackupService.restoreSchedule(this, job));
         if (state != null && state.containsKey("editing")) {
             pickedGrant = state.getString("pickedGrant", "");
+            pickerWantsWrite = state.getBoolean("pickerWantsWrite");
+            String folderId = state.getString("driveFolderId", "");
+            if (!folderId.isEmpty()) driveFolder = new DriveFolderPicker.Folder(folderId, state.getString("driveFolderName", ""));
             openEditor(state.getInt("editing"), state.getString("source", ""), state.getString("name", ""),
                     state.getString("destination", ""), state.getString("interval", "60"),
                     state.getInt("schedule", INTERVAL), state.getString("exclusions", ""),
-                    state.getBoolean("wifi"), state.getBoolean("mirror"));
+                    state.getBoolean("wifi"), state.getBoolean("mirror"), state.getBoolean("moveFiles"));
         } else {
             showJobs();
         }
@@ -141,6 +164,7 @@ public final class MainActivity extends ComponentActivity {
                 updateStatuses();
             }
         });
+        drivePicker.state().observe(this, this::updateFolderPicker);
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -148,14 +172,20 @@ public final class MainActivity extends ComponentActivity {
         if (editing < 0) return;
         state.putInt("editing", editing);
         state.putString("pickedGrant", pickedGrant);
+        state.putBoolean("pickerWantsWrite", pickerWantsWrite);
         state.putString("source", source);
         state.putString("name", name.getText().toString());
         state.putString("destination", destination.getText().toString());
+        if (driveFolder != null) {
+            state.putString("driveFolderId", driveFolder.id());
+            state.putString("driveFolderName", driveFolder.name());
+        }
         state.putString("interval", interval.getText().toString());
         state.putInt("schedule", schedule.getSelectedItemPosition());
         state.putString("exclusions", exclusions.getText().toString());
         state.putBoolean("wifi", wifi.isChecked());
         state.putBoolean("mirror", mirror.isChecked());
+        state.putBoolean("moveFiles", moveFiles.isChecked());
     }
 
     @Override protected void onResume() {
@@ -229,6 +259,8 @@ public final class MainActivity extends ComponentActivity {
 
     private void showJobs() {
         editing = -1;
+        driveFolder = null;
+        drivePicker.reset();
         editingBack.setEnabled(false);
         page("Backup Dancer", "Your phone folders, backed up to Google Drive.");
         LinearLayout connection = panel();
@@ -247,7 +279,7 @@ public final class MainActivity extends ComponentActivity {
         TextView jobsTitle = heading("Backup jobs", 20);
         ViewCompat.setAccessibilityHeading(jobsTitle, true);
         section.addView(jobsTitle, new LinearLayout.LayoutParams(0, -2, 1));
-        section.addView(primaryButton("Add backup", () -> openEditor(0, "", "", "", "60", CHANGE, "", true, false)));
+        section.addView(primaryButton("Add backup", () -> openEditor(0, "", "", "", "60", CHANGE, "", true, false, false)));
 
         var jobs = store.jobs();
         if (jobs.isEmpty()) {
@@ -268,11 +300,12 @@ public final class MainActivity extends ComponentActivity {
         BackupStore.Settings settings = job.settings();
         LinearLayout card = panel();
         card.addView(heading(settings.name(), 18));
-        card.addView(text(label(settings.source()) + " → " + settings.destination(), 14, theme.muted()));
+        card.addView(text(label(settings.source()) + " → " + settings.destinationLabel(), 14, theme.muted()));
         String scheduleSummary = settings.onChange() ? "When files change"
                 : settings.manualOnly() ? "Manual only" : "Every " + settings.minutes() + " min";
         TextView scheduleLabel = text(scheduleSummary + "  ·  " + (settings.wifi() ? "Wi-Fi only" : "Wi-Fi or cellular"),
                 13, theme.accent());
+        if (settings.moveFiles()) scheduleLabel.append("  ·  Move files");
         scheduleLabel.setPadding(0, dp(6), 0, dp(6));
         card.addView(scheduleLabel);
         TextView status = text("", 14, theme.text());
@@ -314,10 +347,15 @@ public final class MainActivity extends ComponentActivity {
             });
             showJobs();
         }));
-        addAction(actionBar, button("Edit", () -> openEditor(job.id(), settings.source(), settings.name(),
-                settings.destination(), Integer.toString(settings.manualOnly() ? 60 : settings.minutes()),
-                settings.onChange() ? CHANGE : settings.manualOnly() ? MANUAL : INTERVAL, settings.exclusions(),
-                settings.wifi(), settings.mirror())));
+        addAction(actionBar, button("Edit", () -> {
+            if (!settings.driveParent().isEmpty()) {
+                driveFolder = new DriveFolderPicker.Folder(settings.driveParent(), settings.driveParentName());
+            }
+            openEditor(job.id(), settings.source(), settings.name(), settings.destination(),
+                    Integer.toString(settings.manualOnly() ? 60 : settings.minutes()),
+                    settings.onChange() ? CHANGE : settings.manualOnly() ? MANUAL : INTERVAL, settings.exclusions(),
+                    settings.wifi(), settings.mirror(), settings.moveFiles());
+        }));
 
         Button approve = button("Review deletions", () -> new AlertDialog.Builder(this)
                 .setTitle("Allow pending deletions?")
@@ -384,7 +422,7 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void openEditor(int id, String folder, String jobName, String drive, String minutes, int scheduleMode, String rules,
-                            boolean wifiOnly, boolean mirrorDeletes) {
+                            boolean wifiOnly, boolean mirrorDeletes, boolean moving) {
         editing = id;
         editingBack.setEnabled(true);
         source = folder;
@@ -393,9 +431,24 @@ public final class MainActivity extends ComponentActivity {
         folders.addView(caption("FOLDERS"));
         name = field(folders, "Job name", jobName, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         sourceButton = button(folder.isEmpty() ? "Choose a phone folder"
-                : getString(R.string.source_label, label(folder)), this::pick);
+                : getString(R.string.source_label, label(folder)), () -> pick(moveFiles.isChecked()));
         folders.addView(sourceButton);
-        destination = field(folders, "Destination in My Drive", drive, InputType.TYPE_CLASS_TEXT);
+        destination = field(folders, "Drive destination path", drive, InputType.TYPE_CLASS_TEXT);
+        driveFolderLabel = text("", 13, theme.muted());
+        folders.addView(driveFolderLabel);
+        browseDrive = button("Browse Drive", drivePicker::browse);
+        folders.addView(browseDrive);
+        pickerMessage = text("", 13, theme.muted());
+        pickerMessage.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        pickerMessage.setVisibility(View.GONE);
+        folders.addView(pickerMessage);
+        useDriveRoot = button("Use a path from My Drive", () -> {
+            driveFolder = null;
+            drivePicker.reset();
+            updateDestinationFolder();
+        });
+        folders.addView(useDriveRoot);
+        updateDestinationFolder();
 
         LinearLayout automation = panel();
         automation.addView(caption("AUTOMATION"));
@@ -404,7 +457,14 @@ public final class MainActivity extends ComponentActivity {
 
         LinearLayout rulesPanel = panel();
         rulesPanel.addView(caption("FILE RULES"));
+        moveFiles = check(rulesPanel, "Move files to Drive", moving);
+        rulesPanel.addView(text("Removes newly backed-up source files only after verifying their Drive copies.", 13, theme.muted()));
         mirror = check(rulesPanel, "Mirror local deletions to Drive trash", mirrorDeletes);
+        mirror.setEnabled(!moving);
+        moveFiles.setOnCheckedChangeListener((view, enabled) -> {
+            if (enabled) mirror.setChecked(false);
+            mirror.setEnabled(!enabled);
+        });
         rulesPanel.addView(text("Leave mirroring off to keep Drive copies after clearing space on your phone.",
                 13, theme.muted()));
         exclusions = field(rulesPanel, "Exclusions (one name or path pattern per line)", rules,
@@ -448,13 +508,20 @@ public final class MainActivity extends ComponentActivity {
         });
     }
 
-    private void pick() {
+    private void pick(boolean write) {
+        pickerWantsWrite = write;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-        intent.addFlags(READ | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        intent.addFlags(READ | (write ? WRITE : 0)
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION | Intent.FLAG_GRANT_PREFIX_URI_PERMISSION);
+        if (!source.isEmpty()) intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(source));
         folderPicker.launch(intent);
     }
 
     private void save() {
+        if (drivePicker.state().getValue().busy()) {
+            toast("Finish choosing the Drive folder first.");
+            return;
+        }
         if (source.isEmpty()) {
             toast("Choose a phone folder first.");
             return;
@@ -467,22 +534,84 @@ public final class MainActivity extends ComponentActivity {
             if (mode == INTERVAL && (minutes < 15 || minutes > 10080)) {
                 throw new IllegalArgumentException("Enter an interval from 15 to 10080 minutes.");
             }
-            String path = normalizeDestination(destination.getText().toString());
+            String entered = destination.getText().toString();
+            String path = driveFolder != null && entered.isBlank() ? "" : normalizeDestination(entered);
             BackupStore.Job old = store.job(editing);
+            boolean moving = moveFiles.isChecked();
+            if (moving && !sourceAllowsRemoval()) {
+                new AlertDialog.Builder(this).setTitle("Allow source file removal")
+                        .setMessage("Select the source folder again and give Backup Dancer access to remove files after verifying their Drive copies.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Choose folder", (dialog, which) -> pick(true)).show();
+                return;
+            }
             BackupStore.Settings settings = new BackupStore.Settings(backupName, source, path,
                     old != null && old.settings().paused(), wifi.isChecked(), minutes, mode == CHANGE, mirror.isChecked(),
-                    exclusions.getText().toString());
-            BackupStore.Job job = store.save(editing, settings);
-            if (old != null) BackupAlerts.clear(this, old.id(), BackupAlerts.Kind.values());
-            if (old != null && !old.settings().source().equals(source)) releaseUnused(old.settings().source());
-            pickedGrant = "";
-            safelySchedule(() -> BackupService.configure(this, job));
-            showJobs();
+                    exclusions.getText().toString(), driveFolder == null ? "" : driveFolder.id(),
+                    driveFolder == null ? "" : driveFolder.name(), moving);
+            if (moving && (old == null || !old.settings().moveFiles() || !old.settings().source().equals(source))) {
+                new AlertDialog.Builder(this).setTitle("Move files to Drive?")
+                        .setMessage("Newly backed-up files will be removed from the source after Backup Dancer verifies the Drive copies. Source providers may delete them permanently.")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Save move job", (dialog, which) -> saveJob(old, settings)).show();
+            } else {
+                saveJob(old, settings);
+            }
         } catch (NumberFormatException error) {
             interval.setError("Enter a number of minutes.");
         } catch (IllegalArgumentException error) {
             toast(error.getMessage());
         }
+    }
+
+    private void saveJob(BackupStore.Job old, BackupStore.Settings settings) {
+        try {
+            BackupStore.Job job = store.save(editing, settings);
+            if (old != null && (directDestination(old.settings()) || directDestination(settings))
+                    && (!old.settings().destination().equals(settings.destination())
+                    || !old.settings().driveParent().equals(settings.driveParent()))) {
+                toast("Destination changed. Existing Drive copies stay where they are.");
+            }
+            if (old != null) BackupAlerts.clear(this, old.id(), BackupAlerts.Kind.values());
+            if (old != null) releaseUnused(old.settings().source());
+            releaseUnused(settings.source());
+            pickedGrant = "";
+            safelySchedule(() -> BackupService.configure(this, job));
+            showJobs();
+        } catch (IllegalArgumentException error) {
+            toast(error.getMessage());
+        }
+    }
+
+    private void updateFolderPicker(DriveFolderPicker.State state) {
+        if (editing < 0) return;
+        if (state.consent() != null) {
+            drivePicker.launched();
+            destinationPicker.launch(new IntentSenderRequest.Builder(state.consent()).build());
+            return;
+        }
+        if (state.folder() != null) {
+            driveFolder = state.folder();
+            destination.setText("");
+            updateDestinationFolder();
+            drivePicker.reset();
+            return;
+        }
+        browseDrive.setEnabled(!state.busy());
+        useDriveRoot.setEnabled(!state.busy());
+        pickerMessage.setText(state.message());
+        pickerMessage.setVisibility(state.message().isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private void updateDestinationFolder() {
+        driveFolderLabel.setText(driveFolder == null ? getString(R.string.drive_path_from_root)
+                : getString(R.string.drive_path_from_folder, driveFolder.name()));
+        destination.setHint(driveFolder == null ? R.string.drive_path_example : R.string.drive_optional_subfolder);
+        useDriveRoot.setVisibility(driveFolder == null ? View.GONE : View.VISIBLE);
+    }
+
+    private static boolean directDestination(BackupStore.Settings settings) {
+        return !settings.driveParent().isEmpty() && settings.destination().isEmpty();
     }
 
     static String normalizeDestination(String value) {
@@ -523,14 +652,31 @@ public final class MainActivity extends ComponentActivity {
 
     private void releaseUnused(String uri) {
         if (uri.isEmpty()) return;
+        int needed = 0;
         for (BackupStore.Job job : store.jobs()) {
-            if (job.settings().source().equals(uri)) return;
+            if (!job.settings().source().equals(uri)) continue;
+            needed |= READ;
+            if (job.settings().moveFiles()) needed |= WRITE;
         }
-        try {
-            getContentResolver().releasePersistableUriPermission(Uri.parse(uri), READ);
-        } catch (SecurityException ignored) {
-            // The provider has already dropped the grant.
+        for (var grant : getContentResolver().getPersistedUriPermissions()) {
+            if (!grant.getUri().toString().equals(uri)) continue;
+            int granted = (grant.isReadPermission() ? READ : 0) | (grant.isWritePermission() ? WRITE : 0);
+            int release = granted & ~needed;
+            if (release == 0) return;
+            try {
+                getContentResolver().releasePersistableUriPermission(grant.getUri(), release);
+            } catch (SecurityException ignored) {
+                // The provider has already dropped the grant.
+            }
+            return;
         }
+    }
+
+    private boolean sourceAllowsRemoval() {
+        for (var grant : getContentResolver().getPersistedUriPermissions()) {
+            if (grant.isWritePermission() && grant.getUri().toString().equals(source)) return true;
+        }
+        return false;
     }
 
     private String label(String value) {
@@ -549,11 +695,14 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void pickedFolder(int result, Intent data) {
+        boolean requestWrite = pickerWantsWrite;
+        pickerWantsWrite = false;
         if (result == RESULT_OK && data != null && editing >= 0) {
             Uri folder = data.getData();
             if (folder == null) return;
             try {
-                getContentResolver().takePersistableUriPermission(folder, READ);
+                int granted = requestWrite && (data.getFlags() & WRITE) != 0 ? READ | WRITE : READ;
+                getContentResolver().takePersistableUriPermission(folder, granted);
                 if (!pickedGrant.equals(folder.toString())) releaseUnused(pickedGrant);
                 pickedGrant = folder.toString();
                 source = pickedGrant;

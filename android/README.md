@@ -28,10 +28,13 @@ Use the certificate digest, not the public-key digest or the APK hash. The Andro
 
 ## What to test
 
-- Add two jobs using different folders. **Pause**, **Resume**, and **Edit** apply to the selected job. Editing the destination moves the existing Drive folder on the next run. Removing the job leaves its Drive folder in place.
+- Add two jobs using different folders. **Pause**, **Resume**, and **Edit** apply to the selected job. Editing a path normally moves the job’s own backup folder on the next run. Removing the job leaves its Drive copies in place.
+- Enter a destination path relative to My Drive, or tap **Browse Drive** and pick a writable folder. Leave the path blank to back up into that folder, or enter a relative subfolder path. Browsing requires the Google Picker API to be enabled in the Android OAuth client’s Cloud project. Moving a job into or out of a directly selected folder leaves its old copies in place, and unrelated contents in a selected folder are never adopted by the job.
 - Each job has its own schedule, Wi-Fi setting, and exclusions. **When files change** reacts to MediaStore and folder-provider notifications, with an hourly scan to catch unreported changes. **On a schedule** uses the interval you choose; **Manual only** waits for **Sync now**. Android can defer background work. Wi-Fi-only jobs require a direct Wi-Fi connection and won't use cellular or a VPN as a fallback.
 - Stop an upload, reconnect, then sync again. The worker keeps the Drive file ID and, when the local file's metadata is available, resumes from the upload position confirmed by Drive.
 - Drive files remain by default when local files are removed. **Mirror local deletions** sends tracked files to Drive trash; a scan with no included files or more than 100 pending deletions requires approval.
+- **Move files to Drive** requires write access to the selected source and can’t be combined with mirroring. After a new upload, the app compares the source size and SHA-256 checksum to the Drive copy and rechecks the source before removing it. It leaves the source in place if it can’t verify the copy or the provider won’t allow the removal. It does not sweep files previously backed up in copy mode.
+- Deleting a file in Drive does not re-upload an unchanged local copy that this job already backed up. A change to the local file, or rebuilding a missing destination folder, can upload it again.
 - The job card shows a scanning indicator, then files and bytes transferred when uploads are running.
 - **Settings → Appearance** offers the system setting and the Windows-inspired Light, Dark, Dracula, Nord, Solarized Dark, and Tokyo Night palettes.
 - **Settings → Background backups** shows whether Android is restricting background work. No special install permission is needed for scheduled or file-change jobs.

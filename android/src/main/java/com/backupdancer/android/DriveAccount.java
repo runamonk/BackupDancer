@@ -1,5 +1,6 @@
 package com.backupdancer.android;
 
+import android.accounts.Account;
 import android.content.Context;
 import android.content.SharedPreferences;
 
@@ -19,8 +20,22 @@ final class DriveAccount {
     private DriveAccount() {}
 
     static AuthorizationRequest request() {
+        return driveRequest().build();
+    }
+
+    static AuthorizationRequest folderPickerRequest(String email) {
+        AuthorizationRequest.Builder request = driveRequest()
+                .setOptOutIncludingGrantedScopes(true).setPrompt(AuthorizationRequest.Prompt.CONSENT)
+                .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_OAUTH_TRIGGER, "true")
+                .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_ALLOW_FOLDER_SELECTION, "true")
+                .addResourceParameter(AuthorizationRequest.ResourceParameter.PICKER_MIMETYPES, DriveClient.FOLDER);
+        if (!email.isEmpty()) request.setAccount(new Account(email, "com.google"));
+        return request.build();
+    }
+
+    private static AuthorizationRequest.Builder driveRequest() {
         return AuthorizationRequest.builder()
-                .setRequestedScopes(Collections.singletonList(new Scope("https://www.googleapis.com/auth/drive.file"))).build();
+                .setRequestedScopes(Collections.singletonList(new Scope("https://www.googleapis.com/auth/drive.file")));
     }
 
     static SharedPreferences preferences(Context context) {
