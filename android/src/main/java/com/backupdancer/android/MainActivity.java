@@ -17,9 +17,11 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
 import android.text.InputType;
+import android.text.format.DateUtils;
 import android.text.format.Formatter;
 import android.view.Gravity;
 import android.view.View;
@@ -61,7 +63,7 @@ public final class MainActivity extends ComponentActivity {
     private static final int INTERVAL = 1;
     private static final int MANUAL = 2;
 
-    private record JobViews(TextView status, Button deletes, ProgressBar progress, TextView transferred) {}
+    private record JobViews(TextView status, Button deletes, ProgressBar progress, TextView transferred, TextView estimates) {}
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Map<Integer, JobViews> rows = new HashMap<>();
@@ -325,6 +327,8 @@ public final class MainActivity extends ComponentActivity {
         TextView transferred = text("", 12, theme.muted());
         transferred.setPadding(0, dp(3), 0, 0);
         card.addView(transferred);
+        TextView estimates = text("", 12, theme.muted());
+        card.addView(estimates);
 
         LinearLayout actionBar = new LinearLayout(this);
         actionBar.setPadding(0, dp(6), 0, 0);
@@ -367,7 +371,7 @@ public final class MainActivity extends ComponentActivity {
                     if (selected != null) safelySchedule(() -> BackupService.runNow(this, selected));
                 }).show());
         card.addView(approve);
-        rows.put(job.id(), new JobViews(status, approve, progress, transferred));
+        rows.put(job.id(), new JobViews(status, approve, progress, transferred, estimates));
     }
 
     private void updateStatuses() {
@@ -395,7 +399,8 @@ public final class MainActivity extends ComponentActivity {
             }
             if (!message.contentEquals(views.status.getText())) views.status.setText(message);
             views.deletes.setVisibility(job.pending().isEmpty() || settings.paused() ? View.GONE : View.VISIBLE);
-            updateProgress(views, BackupService.progress(job));
+            boolean networkAllowed = connected && (!settings.wifi() || onWifi);
+            updateProgress(views, networkAllowed ? BackupService.progress(job) : null);
         }
     }
 
@@ -403,6 +408,7 @@ public final class MainActivity extends ComponentActivity {
         views.progress.setVisibility(progress == null ? View.GONE : View.VISIBLE);
         boolean transferring = progress != null && progress.filesTotal() > 0;
         views.transferred.setVisibility(transferring ? View.VISIBLE : View.GONE);
+        updateEstimates(views.estimates, transferring ? progress : null);
         if (progress == null) return;
         boolean indeterminate = !transferring;
         if (views.progress.isIndeterminate() != indeterminate) views.progress.setIndeterminate(indeterminate);
@@ -419,6 +425,18 @@ public final class MainActivity extends ComponentActivity {
         String details = getResources().getQuantityString(R.plurals.transfer_details, progress.filesTotal(),
                 progress.filesDone(), progress.filesTotal(), volume);
         if (!details.contentEquals(views.transferred.getText())) views.transferred.setText(details);
+    }
+
+    private void updateEstimates(TextView view, BackupRun.Progress progress) {
+        long now = SystemClock.elapsedRealtime();
+        long rate = progress == null ? 0 : progress.averageBytesPerSecond(now);
+        long seconds = progress == null ? 0 : progress.estimatedSeconds(now);
+        view.setVisibility(rate == 0 && seconds == 0 ? View.GONE : View.VISIBLE);
+        if (rate == 0 && seconds == 0) return;
+        String speed = rate == 0 ? "" : getString(R.string.transfer_speed, Formatter.formatShortFileSize(this, rate));
+        String time = seconds == 0 ? "" : getString(R.string.transfer_remaining, DateUtils.formatElapsedTime(seconds));
+        String estimates = speed.isEmpty() ? time : time.isEmpty() ? speed : getString(R.string.transfer_estimates, speed, time);
+        if (!estimates.contentEquals(view.getText())) view.setText(estimates);
     }
 
     private void openEditor(int id, String folder, String jobName, String drive, String minutes, int scheduleMode, String rules,

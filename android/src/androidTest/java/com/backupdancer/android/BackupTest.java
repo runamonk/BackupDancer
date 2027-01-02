@@ -30,7 +30,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.function.LongConsumer;
 
 import static org.junit.Assert.*;
 
@@ -153,9 +152,23 @@ public final class BackupTest {
         List<BackupRun.Progress> updates = new ArrayList<>();
         BackupRun.Outcome outcome = new BackupRun(context, store.job(job.id()), drive, tree, updates::add).run();
         assertEquals(2, outcome.uploaded());
-        assertEquals(new BackupRun.Progress(0, 2, 0, 2), updates.get(0));
-        assertEquals(new BackupRun.Progress(2, 2, 2, 2), updates.get(updates.size() - 1));
+        BackupRun.Progress start = updates.get(0);
+        assertEquals(new BackupRun.Progress(0, 2, 0, 2, 0, start.startedAt()), start);
+        assertEquals(new BackupRun.Progress(2, 2, 2, 2, 2, start.startedAt()), updates.get(updates.size() - 1));
         assertEquals(1, drive.count("unchanged.jpg"));
+    }
+
+    @Test public void transferEstimatesWaitForDataAndKeepUnknownTotalsOutOfTheEta() {
+        long mb = 1024L * 1024;
+        BackupRun.Progress progress = new BackupRun.Progress(1, 3, 4 * mb, 8 * mb, mb, 1_000);
+        assertEquals(0, progress.averageBytesPerSecond(3_999));
+        assertEquals(0, progress.estimatedSeconds(3_999));
+        assertEquals(mb / 4, progress.averageBytesPerSecond(5_000));
+        assertEquals(12, progress.estimatedSeconds(5_000));
+
+        BackupRun.Progress unknown = new BackupRun.Progress(1, 3, 4 * mb, -1, mb, 1_000);
+        assertEquals(mb / 4, unknown.averageBytesPerSecond(5_000));
+        assertEquals(0, unknown.estimatedSeconds(5_000));
     }
 
     @Test public void attentionNotificationsRespectSettingsAndDoNotRepeatAfterDismissal() throws Exception {
@@ -304,7 +317,7 @@ public final class BackupTest {
         String sessionUrl = "https://www.googleapis.com/upload/drive/v3/files?upload_id=test";
         byte[] contents = new byte[chunk + 1];
         contents[chunk] = 42;
-        List<Long> progress = new ArrayList<>();
+        List<List<Long>> progress = new ArrayList<>();
         DriveClient drive = new DriveClient(null, true, "token", () -> {}) {
             @Override Response send(String method, String address, String type, byte[] body, int length,
                                     String range, String uploadMime, long uploadLength) {
@@ -323,8 +336,8 @@ public final class BackupTest {
         drive.upload("test-file", false, "root", "photo.jpg", "image/jpeg", contents.length,
                 new ByteArrayInputStream(contents), sessionUrl, url -> {
                     throw new IOException("Expected to reuse the original upload session.");
-                }, progress::add);
-        assertEquals(List.of((long) chunk, (long) contents.length), progress);
+                }, (confirmed, justSent) -> progress.add(List.of(confirmed, justSent)));
+        assertEquals(List.of(List.of((long) chunk, 0L), List.of((long) contents.length, 1L)), progress);
     }
 
     private void cameraRun(FakeDrive drive, Tree files, BackupStore.Job job) throws Exception {
@@ -405,7 +418,7 @@ public final class BackupTest {
 
         @Override void upload(String id, boolean exists, String parent, String name, String mime,
                               long size, InputStream content, String resumeUrl, SaveSession saveSession,
-                              LongConsumer progress) throws Exception {
+                              UploadProgress progress) throws Exception {
             assertEquals(exists, files.containsKey(id));
             assertEquals(1, content.read());
             resumed = resumeUrl;
@@ -416,7 +429,7 @@ public final class BackupTest {
                 dropAfterWrite = false;
                 throw new RetryLater("Connection interrupted");
             }
-            progress.accept(size);
+            progress.update(size, size);
         }
 
         @Override void trash(String id) { files.remove(id); }

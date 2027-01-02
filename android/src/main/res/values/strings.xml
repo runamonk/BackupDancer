@@ -15,4 +15,7 @@
         <item quantity="one">%1$d/%2$d file · %3$s</item>
         <item quantity="other">%1$d/%2$d files · %3$s</item>
     </plurals>
+    <string name="transfer_speed">%1$s/s avg</string>
+    <string name="transfer_remaining">About %1$s left</string>
+    <string name="transfer_estimates">%1$s · %2$s</string>
 </resources>

@@ -15,7 +15,6 @@ import java.net.HttpURLConnection;
 import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.function.LongConsumer;
 
 class DriveClient {
     private static final String API = "https://www.googleapis.com/drive/v3/";
@@ -30,6 +29,10 @@ class DriveClient {
 
     interface SaveSession {
         void save(String url) throws IOException;
+    }
+
+    interface UploadProgress {
+        void update(long confirmed, long justSent);
     }
 
     static final class RetryLater extends IOException {
@@ -163,7 +166,7 @@ class DriveClient {
     }
 
     void upload(String id, boolean exists, String parent, String name, String mime, long length,
-                InputStream content, String resumeUrl, SaveSession saveSession, LongConsumer progress) throws Exception {
+                InputStream content, String resumeUrl, SaveSession saveSession, UploadProgress progress) throws Exception {
         if (mime == null || mime.contains("\r") || mime.contains("\n")) mime = "application/octet-stream";
         JSONObject data = exists ? new JSONObject().put("name", name) : metadata(name, parent).put("id", id);
         String url = UPLOAD + "files" + (exists ? "/" + id : "") + "?fields=id";
@@ -185,7 +188,7 @@ class DriveClient {
             validateUploadUrl(uploadUrl);
             Response status = send("PUT", uploadUrl, mime, new byte[0], 0, "bytes */" + length, null, -1);
             if (status.code == 200 || status.code == 201) {
-                progress.accept(length);
+                progress.update(length, 0);
                 return;
             }
             if (status.code == 404 || status.code == 410) {
@@ -213,7 +216,7 @@ class DriveClient {
             else if (content.read() == -1) throw new RetryLater("The file changed while it was being read. Will retry.");
             else skipped++;
         }
-        if (offset != 0) progress.accept(offset);
+        if (offset != 0) progress.update(offset, 0);
         uploadChunks(uploadUrl, mime, length, offset, content, progress);
     }
 
@@ -226,7 +229,7 @@ class DriveClient {
     }
 
     private void uploadChunks(String uploadUrl, String mime, long length, long offset, InputStream content,
-                              LongConsumer progress) throws Exception {
+                              UploadProgress progress) throws Exception {
         byte[] buffer = new byte[CHUNK];
         while (offset < length) {
             check.run();
@@ -256,7 +259,7 @@ class DriveClient {
                 throw new RetryLater("Drive did not confirm the full upload chunk. Will retry.");
             }
             offset += count;
-            progress.accept(offset);
+            progress.update(offset, count);
         }
     }
 

@@ -3,6 +3,7 @@ package com.backupdancer.android;
 import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.Uri;
+import android.os.SystemClock;
 
 import org.json.JSONObject;
 
@@ -15,12 +16,39 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
-import java.util.function.LongConsumer;
 
 final class BackupRun {
     record Outcome(int uploaded, String issue) {}
-    record Progress(int filesDone, int filesTotal, long bytesDone, long bytesTotal) {
-        static final Progress SCANNING = new Progress(0, 0, 0, -1);
+    record Progress(int filesDone, int filesTotal, long bytesDone, long bytesTotal,
+                    long bytesSent, long startedAt) {
+        static final Progress SCANNING = new Progress(0, 0, 0, -1, 0, 0);
+        private static final long MIN_SAMPLE_MS = 3_000;
+        // Like Windows, count per-file overhead so batches of tiny files don't get a misleading ETA.
+        private static final long FILE_COST = 1L << 20;
+
+        long averageBytesPerSecond(long now) {
+            long elapsed = now - startedAt;
+            if (filesDone >= filesTotal || bytesSent == 0 || elapsed < MIN_SAMPLE_MS) return 0;
+            return Math.round(bytesSent * 1_000.0 / elapsed);
+        }
+
+        long estimatedSeconds(long now) {
+            long elapsed = now - startedAt;
+            if (filesDone >= filesTotal || bytesTotal < 0 || elapsed < MIN_SAMPLE_MS) return 0;
+            long done = bytesSent + filesDone * FILE_COST;
+            if (done == 0) return 0;
+            long remaining = Math.max(0, bytesTotal - bytesDone) + (filesTotal - filesDone) * FILE_COST;
+            return (long) Math.ceil((elapsed / 1_000.0) * remaining / done);
+        }
+    }
+
+    private static final class TransferMeter {
+        final long startedAt = SystemClock.elapsedRealtime();
+        long sent;
+
+        Progress snapshot(int filesDone, int filesTotal, long bytesDone, long bytesTotal) {
+            return new Progress(filesDone, filesTotal, bytesDone, bytesTotal, sent, startedAt);
+        }
     }
 
     private static final int DELETE_LIMIT = 100;
@@ -99,19 +127,23 @@ final class BackupRun {
         long bytes = 0;
         long total = transfers.stream().anyMatch(entry -> entry.size() < 0) ? -1
                 : transfers.stream().mapToLong(DocumentTree.Entry::size).sum();
+        TransferMeter meter = new TransferMeter();
         for (DocumentTree.Entry entry : transfers) {
             store.check(job);
             long previousBytes = bytes;
             int previousFiles = uploaded;
-            progress.accept(new Progress(uploaded, transfers.size(), bytes, total));
+            progress.accept(meter.snapshot(uploaded, transfers.size(), bytes, total));
             status("Uploading " + entry.name());
             try {
                 BackupStore.Item uploadedItem = syncFile(entry, known.get(entry.path()), parentId(entry, root, known),
-                        sent -> progress.accept(new Progress(previousFiles, transfers.size(), previousBytes + sent, total)));
+                        (confirmed, justSent) -> {
+                            meter.sent += justSent;
+                            progress.accept(meter.snapshot(previousFiles, transfers.size(), previousBytes + confirmed, total));
+                        });
                 bytes += uploadedItem.size();
                 if (uploadedItem.pendingMove()) removals.put(entry, uploadedItem);
                 uploaded++;
-                progress.accept(new Progress(uploaded, transfers.size(), bytes, total));
+                progress.accept(meter.snapshot(uploaded, transfers.size(), bytes, total));
             } catch (DriveClient.Rejected error) {
                 if (error.code == 401 || error.code == 404 || error.code == 409) throw error;
                 failures.add(entry.name() + ": " + error.getMessage());
@@ -123,6 +155,7 @@ final class BackupRun {
             }
         }
         int moved = 0;
+        if (!removals.isEmpty()) progress.accept(Progress.SCANNING);
         for (var removal : removals.entrySet()) {
             DocumentTree.Entry entry = removal.getKey();
             BackupStore.Item item = removal.getValue();
@@ -228,7 +261,7 @@ final class BackupRun {
         known.put(entry.path(), confirmed);
     }
 
-    private BackupStore.Item syncFile(DocumentTree.Entry entry, BackupStore.Item before, String parent, LongConsumer sent)
+    private BackupStore.Item syncFile(DocumentTree.Entry entry, BackupStore.Item before, String parent, DriveClient.UploadProgress sent)
             throws Exception {
         long length = tree.size(entry);
         boolean exists = before != null && drive.file(before.remote()) != null;
