@@ -30,10 +30,18 @@ public final class BackupService extends JobService {
 
     private static final ExecutorService WORKERS = Executors.newCachedThreadPool();
     private static final ConcurrentHashMap<Integer, ReentrantLock> LOCKS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Integer, ActiveProgress> PROGRESS = new ConcurrentHashMap<>();
 
     private record Active(JobParameters params, Future<?> task) {}
+    private record ActiveProgress(int revision, BackupRun.Progress progress) {}
     private final SparseArray<Active> active = new SparseArray<>();
     private final Handler main = new Handler(Looper.getMainLooper());
+
+    static BackupRun.Progress progress(BackupStore.Job job) {
+        ActiveProgress active = PROGRESS.get(job.id());
+        if (active == null || active.revision != job.revision() || job.settings().paused()) return null;
+        return active.progress;
+    }
 
     static void cancel(Context context, int id) {
         JobScheduler scheduler = context.getSystemService(JobScheduler.class);
@@ -182,34 +190,59 @@ public final class BackupService extends JobService {
             if (!DriveClient.connected(network, job.settings().wifi())) {
                 throw new DriveClient.RetryLater(job.settings().wifi() ? "Waiting for Wi-Fi" : "Waiting for a connection");
             }
+            if (DriveAccount.preferences(this).getString("account", "").isEmpty()) {
+                report(store, job, "Connect Google Drive to start backups.");
+                return false;
+            }
             report(store, job, "Connecting to Google Drive…");
+            PROGRESS.put(job.id(), new ActiveProgress(job.revision(), BackupRun.Progress.SCANNING));
             token = DriveAccount.token(this);
-            new BackupRun(this, job, token).run();
+            BackupRun.Outcome outcome = new BackupRun(this, job, token,
+                    progress -> PROGRESS.put(job.id(), new ActiveProgress(job.revision(), progress))).run();
+            store.check(job);
+            BackupAlerts.clear(this, job.id(), BackupAlerts.Kind.RETRY);
+            if (!outcome.issue().isEmpty()) {
+                BackupAlerts.post(this, job, BackupAlerts.Kind.ATTENTION, outcome.issue());
+            } else {
+                BackupAlerts.clear(this, job.id(), BackupAlerts.Kind.ATTENTION);
+                if (outcome.uploaded() > 0) {
+                    BackupAlerts.post(this, job, BackupAlerts.Kind.COMPLETE,
+                            outcome.uploaded() + (outcome.uploaded() == 1 ? " file backed up." : " files backed up."));
+                }
+            }
             return false;
         } catch (InterruptedException | InterruptedIOException cancelled) {
             return false;
         } catch (DriveClient.RetryLater error) {
-            report(store, job, error.getMessage());
+            alert(store, job, BackupAlerts.Kind.RETRY, error.getMessage());
             return true;
         } catch (DriveClient.Rejected error) {
             if (error.code == 401 && token != null) {
                 DriveAccount.clearToken(this, token);
-                report(store, job, "Refreshing Google Drive access. Will retry.");
+                alert(store, job, BackupAlerts.Kind.RETRY, "Refreshing Google Drive access. Will retry.");
                 return true;
             }
             if (error.code == 409) {
-                report(store, job, "Checking a previous Drive upload. Will retry.");
+                alert(store, job, BackupAlerts.Kind.RETRY, "Checking a previous Drive upload. Will retry.");
                 return true;
             }
-            report(store, job, error.getMessage());
+            alert(store, job, BackupAlerts.Kind.ATTENTION, error.getMessage());
             return false;
         } catch (Exception error) {
             String message = error.getMessage();
-            report(store, job, message == null ? "Backup failed. Try again." : message);
+            alert(store, job, BackupAlerts.Kind.ATTENTION, message == null ? "Backup failed. Try again." : message);
             return false;
         } finally {
-            if (lock.isHeldByCurrentThread()) lock.unlock();
+            if (lock.isHeldByCurrentThread()) {
+                PROGRESS.remove(job.id());
+                lock.unlock();
+            }
         }
+    }
+
+    private void alert(BackupStore store, BackupStore.Job job, BackupAlerts.Kind kind, String message) {
+        report(store, job, message);
+        BackupAlerts.post(this, job, kind, message);
     }
 
     private static void report(BackupStore store, BackupStore.Job job, String status) {

@@ -3,7 +3,6 @@ package com.backupdancer.android;
 import android.content.Context;
 import android.net.ConnectivityManager;
 import android.net.Uri;
-import android.text.format.Formatter;
 
 import org.json.JSONObject;
 
@@ -14,32 +13,45 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.LongConsumer;
 
 final class BackupRun {
+    record Outcome(int uploaded, String issue) {}
+    record Progress(int filesDone, int filesTotal, long bytesDone, long bytesTotal) {
+        static final Progress SCANNING = new Progress(0, 0, 0, -1);
+    }
+
     private static final int DELETE_LIMIT = 100;
     private final Context context;
     private final BackupStore store;
     private final BackupStore.Job job;
     private final DriveClient drive;
     private final DocumentTree tree;
+    private final Consumer<Progress> progress;
 
-    BackupRun(Context context, BackupStore.Job job, String token) {
+    BackupRun(Context context, BackupStore.Job job, String token, Consumer<Progress> progress) {
         this(context, job,
                 new DriveClient(context.getSystemService(ConnectivityManager.class), job.settings().wifi(),
                         token, () -> BackupStore.get(context).check(job)),
                 new DocumentTree(context.getContentResolver(), Uri.parse(job.settings().source()),
-                        job.settings().exclusions(), () -> BackupStore.get(context).check(job)));
+                        job.settings().exclusions(), () -> BackupStore.get(context).check(job)), progress);
     }
 
     BackupRun(Context context, BackupStore.Job job, DriveClient drive, DocumentTree tree) {
+        this(context, job, drive, tree, ignored -> {});
+    }
+
+    BackupRun(Context context, BackupStore.Job job, DriveClient drive, DocumentTree tree, Consumer<Progress> progress) {
         this.context = context;
         this.store = BackupStore.get(context);
         this.job = job;
         this.drive = drive;
         this.tree = tree;
+        this.progress = progress;
     }
 
-    void run() throws Exception {
+    Outcome run() throws Exception {
         String expectedAccount = DriveAccount.preferences(context).getString("account", "");
         if (!drive.account().getString("permissionId").equals(expectedAccount)) {
             throw new IOException("Google Drive account changed. Reconnect the original account.");
@@ -49,57 +61,78 @@ final class BackupRun {
         Map<String, BackupStore.Item> known = store.items(job.id());
         String root = root(known);
 
-        int uploaded = 0;
-        int failed = 0;
-        int index = 0;
-        String failure = "";
+        List<String> failures = new ArrayList<>();
         for (DocumentTree.Entry entry : local.values()) {
+            if (!entry.folder()) continue;
             store.check(job);
-            index++;
             BackupStore.Item before = known.get(entry.path());
-            if (before != null && before.folder() != entry.folder()) {
-                failed++;
-                failure = entry.path() + " changed between a file and a folder";
-                continue;
+            String parent = parentId(entry, root, known);
+            if (before != null && !before.folder()) {
+                failures.add(entry.path() + " changed between a file and a folder");
+            } else if (parent == null) {
+                failures.add("Could not open the Drive folder for " + entry.path());
+            } else {
+                syncFolder(known, entry, before, parent);
             }
-            BackupStore.Item parent = known.get(entry.parent());
-            String parentId = entry.parent().isEmpty() ? root : parent == null ? null : parent.remote();
-            if (parentId == null || (!entry.parent().isEmpty() && parent.modified() != 1)) {
-                failed++;
-                failure = "Could not open the Drive folder for " + entry.path();
-                continue;
+        }
+
+        List<DocumentTree.Entry> transfers = new ArrayList<>();
+        for (DocumentTree.Entry entry : local.values()) {
+            if (entry.folder()) continue;
+            store.check(job);
+            BackupStore.Item before = known.get(entry.path());
+            if (before != null && before.folder()) {
+                failures.add(entry.path() + " changed between a file and a folder");
+            } else if (parentId(entry, root, known) == null) {
+                failures.add("Could not open the Drive folder for " + entry.path());
+            } else if (before == null || before.size() < 0 || entry.modified() <= 0
+                    || before.modified() != entry.modified() || before.size() != entry.size()) {
+                transfers.add(entry);
             }
-            if (entry.folder()) {
-                syncFolder(known, entry, before, parentId);
-                continue;
-            }
-            if (before != null && before.size() >= 0 && entry.modified() > 0
-                    && before.modified() == entry.modified() && before.size() == entry.size()) continue;
-            String label = index + "/" + local.size() + " · " + entry.name();
+        }
+
+        int uploaded = 0;
+        long bytes = 0;
+        long total = transfers.stream().anyMatch(entry -> entry.size() < 0) ? -1
+                : transfers.stream().mapToLong(DocumentTree.Entry::size).sum();
+        for (DocumentTree.Entry entry : transfers) {
+            store.check(job);
+            long previousBytes = bytes;
+            int previousFiles = uploaded;
+            progress.accept(new Progress(uploaded, transfers.size(), bytes, total));
+            status("Uploading " + entry.name());
             try {
-                syncFile(tree, entry, before, parentId, label);
+                bytes += syncFile(entry, known.get(entry.path()), parentId(entry, root, known),
+                        sent -> progress.accept(new Progress(previousFiles, transfers.size(), previousBytes + sent, total)));
                 uploaded++;
+                progress.accept(new Progress(uploaded, transfers.size(), bytes, total));
             } catch (DriveClient.Rejected error) {
                 if (error.code == 401 || error.code == 404 || error.code == 409) throw error;
-                failed++;
-                failure = entry.name() + ": " + error.getMessage();
+                failures.add(entry.name() + ": " + error.getMessage());
             } catch (java.io.FileNotFoundException error) {
-                failed++;
-                failure = entry.name() + " is no longer readable";
+                failures.add(entry.name() + " is no longer readable");
             } catch (IOException error) {
                 if (!entry.virtual()) throw error;
-                failed++;
-                failure = entry.name() + " cannot be exported from its file provider";
+                failures.add(entry.name() + " cannot be exported from its file provider");
             }
         }
         String pending = "";
-        if (job.settings().mirror() && failed == 0) pending = mirrorDeletes(local, known);
-        if (failed != 0) {
-            status(failed + " item(s) skipped · " + failure);
-        } else {
-            store.finished(job, pending.isEmpty() ? uploaded == 0 ? "Up to date" : uploaded + " file(s) backed up"
-                    : "Review pending deletions", pending);
+        if (job.settings().mirror() && failures.isEmpty()) pending = mirrorDeletes(local, known);
+        if (!failures.isEmpty()) {
+            String issue = failures.size() + " item(s) skipped · " + failures.get(failures.size() - 1);
+            status(issue);
+            return new Outcome(uploaded, issue);
         }
+        String issue = pending.isEmpty() ? "" : "Review pending deletions.";
+        store.finished(job, pending.isEmpty() ? uploaded == 0 ? "Up to date" : uploaded + " file(s) backed up"
+                : "Review pending deletions", pending);
+        return new Outcome(uploaded, issue);
+    }
+
+    private String parentId(DocumentTree.Entry entry, String root, Map<String, BackupStore.Item> known) {
+        if (entry.parent().isEmpty()) return root;
+        BackupStore.Item parent = known.get(entry.parent());
+        return parent != null && parent.folder() && parent.modified() == 1 ? parent.remote() : null;
     }
 
     private String root(Map<String, BackupStore.Item> known) throws Exception {
@@ -150,8 +183,8 @@ final class BackupRun {
         known.put(entry.path(), confirmed);
     }
 
-    private void syncFile(DocumentTree tree, DocumentTree.Entry entry, BackupStore.Item before,
-                          String parent, String label) throws Exception {
+    private long syncFile(DocumentTree.Entry entry, BackupStore.Item before, String parent, LongConsumer sent)
+            throws Exception {
         long length = tree.size(entry);
         boolean exists = before != null && drive.file(before.remote()) != null;
         if (before == null || (!exists && before.modified() >= 0)) {
@@ -162,21 +195,14 @@ final class BackupRun {
         BackupStore.Session session = store.session(job, entry.path());
         String resume = session != null && id.equals(session.remote()) && session.size() == length
                 && entry.modified() > 0 && session.modified() == entry.modified() ? session.url() : null;
-        status("Uploading " + label);
         try (InputStream content = tree.open(entry)) {
             drive.upload(id, exists, parent, entry.name(), entry.mime(), length, content, resume,
                     url -> store.session(job, entry.path(), url == null ? null
-                            : new BackupStore.Session(id, length, entry.modified(), url)), bytes -> {
-                try {
-                    status("Uploading " + label + " · " + Formatter.formatShortFileSize(context, bytes)
-                            + " / " + Formatter.formatShortFileSize(context, length));
-                } catch (java.io.InterruptedIOException stopped) {
-                    // The next upload check stops the superseded run.
-                }
-            });
+                            : new BackupStore.Session(id, length, entry.modified(), url)), sent);
         }
         store.put(job, new BackupStore.Item(entry.path(), id, false, length, entry.modified()));
         store.session(job, entry.path(), null);
+        return length;
     }
 
     private String mirrorDeletes(Map<String, DocumentTree.Entry> local, Map<String, BackupStore.Item> known)

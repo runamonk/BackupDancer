@@ -32,5 +32,9 @@ Use the certificate digest, not the public-key digest or the APK hash. The Andro
 - Each job has its own schedule, Wi-Fi setting, and exclusions. **When files change** reacts to MediaStore and folder-provider notifications, with an hourly scan to catch unreported changes. **On a schedule** uses the interval you choose; **Manual only** waits for **Sync now**. Android can defer background work. Wi-Fi-only jobs require a direct Wi-Fi connection and won't use cellular or a VPN as a fallback.
 - Stop an upload, reconnect, then sync again. The worker keeps the Drive file ID and, when the local file's metadata is available, resumes from the upload position confirmed by Drive.
 - Drive files remain by default when local files are removed. **Mirror local deletions** sends tracked files to Drive trash; a scan with no included files or more than 100 pending deletions requires approval.
+- The job card shows a scanning indicator, then files and bytes transferred when uploads are running.
+- **Settings → Appearance** offers the system setting and the Windows-inspired Light, Dark, Dracula, Nord, Solarized Dark, and Tokyo Night palettes.
+- **Settings → Background backups** shows whether Android is restricting background work. No special install permission is needed for scheduled or file-change jobs.
+- **Settings → Notifications** controls attention, retry, and upload-completion alerts separately. Android 13 and later ask for notification permission when you tap **Allow notifications**. Backups keep running if notifications are off.
 
 This build is Google Drive only. Existing Drive folders are usable as parent folders only when visible to the app under `drive.file`. Local renames are treated as new paths, and mirror mode doesn't remove empty destination directories.

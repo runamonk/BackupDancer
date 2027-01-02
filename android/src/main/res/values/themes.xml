@@ -1,0 +1,89 @@
+<resources>
+    <declare-styleable name="BackupPalette">
+        <attr name="android:windowBackground" />
+        <attr name="android:colorAccent" />
+        <attr name="backupSurface" format="color" />
+        <attr name="backupInset" format="color" />
+        <attr name="backupText" format="color" />
+        <attr name="backupMuted" format="color" />
+        <attr name="backupLine" format="color" />
+        <attr name="backupAccentText" format="color" />
+    </declare-styleable>
+
+    <style name="BackupDancerLight" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#FAFAFA</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorAccent">#526B59</item>
+        <item name="android:colorBackgroundFloating">?attr/backupSurface</item>
+        <item name="android:textColorPrimary">?attr/backupText</item>
+        <item name="android:textColorSecondary">?attr/backupMuted</item>
+        <item name="backupSurface">#FFFFFF</item>
+        <item name="backupInset">#ECF1ED</item>
+        <item name="backupText">#202020</item>
+        <item name="backupMuted">#526259</item>
+        <item name="backupLine">#CDD9D0</item>
+        <item name="backupAccentText">#FFFFFF</item>
+    </style>
+
+    <style name="BackupDancerDark" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#202020</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:colorAccent">#60CDFF</item>
+        <item name="android:colorBackgroundFloating">?attr/backupSurface</item>
+        <item name="android:textColorPrimary">?attr/backupText</item>
+        <item name="android:textColorSecondary">?attr/backupMuted</item>
+        <item name="backupSurface">#272727</item>
+        <item name="backupInset">#323232</item>
+        <item name="backupText">#FFFFFF</item>
+        <item name="backupMuted">#BFCAD0</item>
+        <item name="backupLine">#454545</item>
+        <item name="backupAccentText">#202020</item>
+    </style>
+
+    <style name="BackupDancerDracula" parent="BackupDancerDark">
+        <item name="android:windowBackground">#282A36</item>
+        <item name="android:colorAccent">#BD93F9</item>
+        <item name="backupSurface">#313345</item>
+        <item name="backupInset">#393A4A</item>
+        <item name="backupText">#F8F8F2</item>
+        <item name="backupMuted">#D0CCE0</item>
+        <item name="backupLine">#6272A4</item>
+        <item name="backupAccentText">#282A36</item>
+    </style>
+
+    <style name="BackupDancerNord" parent="BackupDancerDark">
+        <item name="android:windowBackground">#2E3440</item>
+        <item name="android:colorAccent">#88C0D0</item>
+        <item name="backupSurface">#363E4D</item>
+        <item name="backupInset">#3B4252</item>
+        <item name="backupText">#ECEFF4</item>
+        <item name="backupMuted">#CCD4E3</item>
+        <item name="backupLine">#545E75</item>
+        <item name="backupAccentText">#2E3440</item>
+    </style>
+
+    <style name="BackupDancerSolarized" parent="BackupDancerDark">
+        <item name="android:windowBackground">#002B36</item>
+        <item name="android:colorAccent">#63B5AD</item>
+        <item name="backupSurface">#073642</item>
+        <item name="backupInset">#103F4B</item>
+        <item name="backupText">#C6D3D4</item>
+        <item name="backupMuted">#A5B9BC</item>
+        <item name="backupLine">#32616A</item>
+        <item name="backupAccentText">#002B36</item>
+    </style>
+
+    <style name="BackupDancerTokyoNight" parent="BackupDancerDark">
+        <item name="android:windowBackground">#1A1B26</item>
+        <item name="android:colorAccent">#F7768E</item>
+        <item name="backupSurface">#202231</item>
+        <item name="backupInset">#24283B</item>
+        <item name="backupText">#C0CAF5</item>
+        <item name="backupMuted">#ADB6DA</item>
+        <item name="backupLine">#414868</item>
+        <item name="backupAccentText">#1A1B26</item>
+    </style>
+</resources>

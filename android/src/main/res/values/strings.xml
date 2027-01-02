@@ -1,4 +1,14 @@
 <resources>
     <string name="source_label">Source: %1$s</string>
     <string name="default_destination">Backup Dancer/%1$s</string>
+    <string name="background_allowed">Automatic jobs can run when the app is closed.</string>
+    <string name="background_restricted">Android is restricting background work. Check app settings.</string>
+    <string name="notifications_allowed">Choose which backup notifications you want.</string>
+    <string name="notifications_blocked">Notifications are off in Android. Backups still run.</string>
+    <string name="notifications_allow">Allow notifications</string>
+    <string name="notifications_settings">Android notification settings</string>
+    <plurals name="transfer_details">
+        <item quantity="one">%1$d/%2$d file · %3$s</item>
+        <item quantity="other">%1$d/%2$d files · %3$s</item>
+    </plurals>
 </resources>

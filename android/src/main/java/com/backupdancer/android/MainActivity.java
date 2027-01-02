@@ -1,11 +1,16 @@
 package com.backupdancer.android;
 
+import android.Manifest;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.database.Cursor;
-import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.net.ConnectivityManager;
 import android.net.Uri;
 import android.os.Build;
@@ -13,7 +18,10 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.DocumentsContract;
+import android.provider.Settings;
 import android.text.InputType;
+import android.text.format.Formatter;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -22,7 +30,10 @@ import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -33,6 +44,9 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.graphics.ColorUtils;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.lifecycle.ViewModelProvider;
 
 import java.text.DateFormat;
@@ -41,25 +55,24 @@ import java.util.HashMap;
 import java.util.Map;
 
 public final class MainActivity extends ComponentActivity {
-    private static final int BRAND = Color.rgb(37, 48, 92);
-    private static final int SUBTEXT = Color.rgb(79, 87, 106);
     private static final int READ = Intent.FLAG_GRANT_READ_URI_PERMISSION;
     private static final int CHANGE = 0;
     private static final int INTERVAL = 1;
     private static final int MANUAL = 2;
 
-    private record JobViews(TextView status, Button deletes) {}
+    private record JobViews(TextView status, Button deletes, ProgressBar progress, TextView transferred) {}
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Map<Integer, JobViews> rows = new HashMap<>();
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
             updateStatuses();
-            handler.postDelayed(this, 1250);
+            handler.postDelayed(this, 650);
         }
     };
 
     private BackupStore store;
+    private AppTheme theme;
     private LinearLayout content;
     private int editing = -1;
     private String source = "";
@@ -67,6 +80,10 @@ public final class MainActivity extends ComponentActivity {
     private DriveConnection drive;
     private Button driveButton;
     private TextView driveStatus;
+    private TextView backgroundStatus;
+    private TextView notificationStatus;
+    private Button notificationAccess;
+    private AlertDialog notificationDialog;
     private EditText name;
     private EditText destination;
     private Spinner schedule;
@@ -81,6 +98,8 @@ public final class MainActivity extends ComponentActivity {
     private final ActivityResultLauncher<Intent> folderPicker =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),
                     result -> pickedFolder(result.getResultCode(), result.getData()));
+    private final ActivityResultLauncher<String> notificationPermission =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), result -> updateNotificationStatus());
     private final ActivityResultLauncher<IntentSenderRequest> driveConsent =
             registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), result -> {
                 Intent data = result.getData();
@@ -92,7 +111,14 @@ public final class MainActivity extends ComponentActivity {
             });
 
     @Override public void onCreate(Bundle state) {
+        int style = AppTheme.choice(this).style(this);
+        setTheme(style);
         super.onCreate(state);
+        theme = AppTheme.read(this, style);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        var bars = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        bars.setAppearanceLightStatusBars(!theme.dark());
+        bars.setAppearanceLightNavigationBars(!theme.dark());
         getOnBackPressedDispatcher().addCallback(this, editingBack);
         store = BackupStore.get(this);
         drive = new ViewModelProvider(this).get(DriveConnection.class);
@@ -134,6 +160,8 @@ public final class MainActivity extends ComponentActivity {
 
     @Override protected void onResume() {
         super.onResume();
+        updateBackgroundStatus();
+        updateNotificationStatus();
         handler.post(refresh);
     }
 
@@ -146,9 +174,11 @@ public final class MainActivity extends ComponentActivity {
         rows.clear();
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(Color.rgb(244, 247, 252));
+        scroll.setBackgroundColor(theme.background());
         content = column();
-        content.setPadding(dp(18), dp(16), dp(18), dp(20));
+        int inset = dp(Math.max(16, (getResources().getConfiguration().screenWidthDp - 640) / 2));
+        content.setPadding(inset, dp(18), inset, dp(24));
+        content.setFocusableInTouchMode(true);
         scroll.addView(content);
         scroll.setOnApplyWindowInsetsListener((view, insets) -> {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -162,53 +192,109 @@ public final class MainActivity extends ComponentActivity {
             return insets;
         });
         setContentView(scroll);
-        TextView heading = text(title, 30, BRAND);
-        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        content.addView(heading);
-        content.addView(text(description, 15, SUBTEXT));
+        addHeader(title, description);
+    }
+
+    private void addHeader(String title, String description) {
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        content.addView(header);
+
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.backup_dancer_logo);
+        logo.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        LinearLayout.LayoutParams logoSize = new LinearLayout.LayoutParams(dp(44), dp(44));
+        logoSize.setMarginEnd(dp(10));
+        header.addView(logo, logoSize);
+
+        LinearLayout titles = column();
+        header.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
+        titles.addView(caption(editing < 0 ? "FOLDER BACKUP" : "BACKUP DANCER"));
+        TextView heading = heading(title, 24);
+        ViewCompat.setAccessibilityHeading(heading, true);
+        titles.addView(heading);
+        if (editing < 0) {
+            ImageButton settings = new ImageButton(this);
+            settings.setImageResource(R.drawable.ic_settings);
+            settings.setImageTintList(ColorStateList.valueOf(theme.text()));
+            settings.setContentDescription("Settings");
+            settings.setBackground(ripple(theme.inset(), theme.line(), 14));
+            settings.setOnClickListener(view -> showSettings());
+            header.addView(settings, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        }
+        TextView subtitle = text(description, 14, theme.muted());
+        subtitle.setPadding(0, dp(10), 0, dp(4));
+        content.addView(subtitle);
     }
 
     private void showJobs() {
         editing = -1;
         editingBack.setEnabled(false);
-        page("Backup Dancer", "One-way backups from your phone to Google Drive.");
+        page("Backup Dancer", "Your phone folders, backed up to Google Drive.");
+        LinearLayout connection = panel();
+        connection.addView(caption("GOOGLE DRIVE"));
         driveButton = button("", this::showDriveConnection);
-        content.addView(driveButton);
-        driveStatus = text("", 14, SUBTEXT);
+        connection.addView(driveButton);
+        driveStatus = text("", 13, theme.muted());
         driveStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        content.addView(driveStatus);
+        connection.addView(driveStatus);
         updateDriveConnection(drive.status().getValue());
-        content.addView(button("Add backup", () -> openEditor(0, "", "", "", "60", CHANGE, "", true, false)));
+
+        LinearLayout section = new LinearLayout(this);
+        section.setGravity(Gravity.CENTER_VERTICAL);
+        section.setPadding(0, dp(14), 0, 0);
+        content.addView(section);
+        TextView jobsTitle = heading("Backup jobs", 20);
+        ViewCompat.setAccessibilityHeading(jobsTitle, true);
+        section.addView(jobsTitle, new LinearLayout.LayoutParams(0, -2, 1));
+        section.addView(primaryButton("Add backup", () -> openEditor(0, "", "", "", "60", CHANGE, "", true, false)));
+
         var jobs = store.jobs();
-        if (jobs.isEmpty()) content.addView(text("No backups yet. Pick a folder to get started.", 16, SUBTEXT));
+        if (jobs.isEmpty()) {
+            LinearLayout empty = panel();
+            empty.addView(heading("No backups yet", 17));
+            empty.addView(text("Choose a phone folder to start your first backup.", 14, theme.muted()));
+        }
         for (BackupStore.Job job : jobs) addJob(job);
+        LinearLayout background = panel();
+        background.addView(button("Background backups", this::showBackgroundSettings));
+        backgroundStatus = text("", 13, theme.muted());
+        background.addView(backgroundStatus);
+        updateBackgroundStatus();
         updateStatuses();
     }
 
     private void addJob(BackupStore.Job job) {
         BackupStore.Settings settings = job.settings();
-        LinearLayout card = column();
-        GradientDrawable surface = new GradientDrawable();
-        surface.setCornerRadius(dp(14));
-        surface.setColor(Color.WHITE);
-        card.setBackground(surface);
-        card.setPadding(dp(14), dp(12), dp(14), dp(12));
-        LinearLayout.LayoutParams placement = new LinearLayout.LayoutParams(-1, -2);
-        placement.topMargin = dp(12);
-        content.addView(card, placement);
-
-        TextView title = text(settings.name(), 20, BRAND);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        card.addView(title);
-        card.addView(text(label(settings.source()) + " → " + settings.destination(), 15, SUBTEXT));
+        LinearLayout card = panel();
+        card.addView(heading(settings.name(), 18));
+        card.addView(text(label(settings.source()) + " → " + settings.destination(), 14, theme.muted()));
         String scheduleSummary = settings.onChange() ? "When files change"
                 : settings.manualOnly() ? "Manual only" : "Every " + settings.minutes() + " min";
-        card.addView(text(scheduleSummary + "  ·  " + (settings.wifi() ? "Wi-Fi only" : "Wi-Fi or cellular"), 13, SUBTEXT));
-        TextView status = text("", 14, BRAND);
-        status.setPadding(0, dp(6), 0, 0);
+        TextView scheduleLabel = text(scheduleSummary + "  ·  " + (settings.wifi() ? "Wi-Fi only" : "Wi-Fi or cellular"),
+                13, theme.accent());
+        scheduleLabel.setPadding(0, dp(6), 0, dp(6));
+        card.addView(scheduleLabel);
+        TextView status = text("", 14, theme.text());
+        status.setPadding(dp(10), dp(6), dp(10), dp(6));
+        status.setBackground(shape(theme.inset(), theme.inset(), 9));
         card.addView(status);
 
+        ProgressBar progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progress.setMax(1000);
+        progress.setProgressTintList(ColorStateList.valueOf(theme.accent()));
+        progress.setIndeterminateTintList(ColorStateList.valueOf(theme.accent()));
+        progress.setProgressBackgroundTintList(ColorStateList.valueOf(theme.line()));
+        progress.setContentDescription("Backup progress");
+        LinearLayout.LayoutParams progressSize = new LinearLayout.LayoutParams(-1, dp(8));
+        progressSize.topMargin = dp(8);
+        card.addView(progress, progressSize);
+        TextView transferred = text("", 12, theme.muted());
+        transferred.setPadding(0, dp(3), 0, 0);
+        card.addView(transferred);
+
         LinearLayout actionBar = new LinearLayout(this);
+        actionBar.setPadding(0, dp(6), 0, 0);
         card.addView(actionBar);
         Button sync = button("Sync now", () -> {
             BackupStore.Job selected = store.job(job.id());
@@ -220,6 +306,7 @@ public final class MainActivity extends ComponentActivity {
         addAction(actionBar, button(settings.paused() ? "Resume" : "Pause", () -> {
             BackupStore.Job updated = store.pause(job.id(), !settings.paused());
             if (updated != null) safelySchedule(() -> {
+                BackupAlerts.clear(this, job.id(), BackupAlerts.Kind.values());
                 BackupService.configure(this, updated);
                 if (!updated.settings().paused() && updated.settings().manualOnly()) {
                     BackupService.runNow(this, updated);
@@ -242,7 +329,7 @@ public final class MainActivity extends ComponentActivity {
                     if (selected != null) safelySchedule(() -> BackupService.runNow(this, selected));
                 }).show());
         card.addView(approve);
-        rows.put(job.id(), new JobViews(status, approve));
+        rows.put(job.id(), new JobViews(status, approve, progress, transferred));
     }
 
     private void updateStatuses() {
@@ -270,7 +357,30 @@ public final class MainActivity extends ComponentActivity {
             }
             if (!message.contentEquals(views.status.getText())) views.status.setText(message);
             views.deletes.setVisibility(job.pending().isEmpty() || settings.paused() ? View.GONE : View.VISIBLE);
+            updateProgress(views, BackupService.progress(job));
         }
+    }
+
+    private void updateProgress(JobViews views, BackupRun.Progress progress) {
+        views.progress.setVisibility(progress == null ? View.GONE : View.VISIBLE);
+        boolean transferring = progress != null && progress.filesTotal() > 0;
+        views.transferred.setVisibility(transferring ? View.VISIBLE : View.GONE);
+        if (progress == null) return;
+        boolean indeterminate = !transferring;
+        if (views.progress.isIndeterminate() != indeterminate) views.progress.setIndeterminate(indeterminate);
+        if (!transferring) return;
+
+        double fraction = progress.bytesTotal() > 0 ? (double) progress.bytesDone() / progress.bytesTotal()
+                : (double) progress.filesDone() / progress.filesTotal();
+        int value = (int) Math.min(1000, Math.round(fraction * 1000));
+        if (views.progress.getProgress() != value) views.progress.setProgress(value, true);
+        String volume = Formatter.formatShortFileSize(this, progress.bytesDone());
+        if (progress.bytesTotal() >= 0) {
+            volume += " / " + Formatter.formatShortFileSize(this, progress.bytesTotal());
+        }
+        String details = getResources().getQuantityString(R.plurals.transfer_details, progress.filesTotal(),
+                progress.filesDone(), progress.filesTotal(), volume);
+        if (!details.contentEquals(views.transferred.getText())) views.transferred.setText(details);
     }
 
     private void openEditor(int id, String folder, String jobName, String drive, String minutes, int scheduleMode, String rules,
@@ -278,29 +388,41 @@ public final class MainActivity extends ComponentActivity {
         editing = id;
         editingBack.setEnabled(true);
         source = folder;
-        page(id == 0 ? "Add backup" : "Edit backup", "Set the source, destination, and schedule for this job.");
-        name = field("Job name", jobName, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        page(id == 0 ? "Add backup" : "Edit backup", "Choose what to back up and when it should run.");
+        LinearLayout folders = panel();
+        folders.addView(caption("FOLDERS"));
+        name = field(folders, "Job name", jobName, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         sourceButton = button(folder.isEmpty() ? "Choose a phone folder"
                 : getString(R.string.source_label, label(folder)), this::pick);
-        content.addView(sourceButton);
-        destination = field("Destination in My Drive", drive, InputType.TYPE_CLASS_TEXT);
-        schedulePicker(scheduleMode, minutes);
-        wifi = check("Wi-Fi only", wifiOnly);
-        mirror = check("Mirror local deletions to Drive trash", mirrorDeletes);
-        content.addView(text("Leave mirroring off to keep Drive copies when you clear space on your phone.", 13, SUBTEXT));
-        exclusions = field("Exclusions (one name or path pattern per line)", rules,
+        folders.addView(sourceButton);
+        destination = field(folders, "Destination in My Drive", drive, InputType.TYPE_CLASS_TEXT);
+
+        LinearLayout automation = panel();
+        automation.addView(caption("AUTOMATION"));
+        schedulePicker(automation, scheduleMode, minutes);
+        wifi = check(automation, "Wi-Fi only", wifiOnly);
+
+        LinearLayout rulesPanel = panel();
+        rulesPanel.addView(caption("FILE RULES"));
+        mirror = check(rulesPanel, "Mirror local deletions to Drive trash", mirrorDeletes);
+        rulesPanel.addView(text("Leave mirroring off to keep Drive copies after clearing space on your phone.",
+                13, theme.muted()));
+        exclusions = field(rulesPanel, "Exclusions (one name or path pattern per line)", rules,
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         exclusions.setSingleLine(false);
-        content.addView(text("Examples: *.tmp or Private/**", 13, SUBTEXT));
-        content.addView(button("Save backup", this::save));
+        rulesPanel.addView(text("Examples: *.tmp or Private/**", 13, theme.muted()));
+        Button save = primaryButton("Save backup", this::save);
+        LinearLayout.LayoutParams savePlacement = new LinearLayout.LayoutParams(-1, -2);
+        savePlacement.topMargin = dp(14);
+        content.addView(save, savePlacement);
         content.addView(button("Cancel", this::closeEditor));
         if (id != 0) content.addView(button("Remove backup", this::confirmRemove));
     }
 
-    private void schedulePicker(int selected, String minutes) {
-        TextView title = text("Run backup", 14, SUBTEXT);
+    private void schedulePicker(LinearLayout panel, int selected, String minutes) {
+        TextView title = text("Run backup", 14, theme.muted());
         title.setPadding(0, dp(10), 0, 0);
-        content.addView(title);
+        panel.addView(title);
         schedule = new Spinner(this);
         schedule.setId(View.generateViewId());
         title.setLabelFor(schedule.getId());
@@ -310,11 +432,11 @@ public final class MainActivity extends ComponentActivity {
         schedule.setAdapter(choices);
         schedule.setSelection(selected);
         schedule.setMinimumHeight(dp(48));
-        content.addView(schedule);
-        TextView timing = text("Runs when Android reports a change, with an hourly catch-up scan.", 13, SUBTEXT);
-        content.addView(timing);
+        panel.addView(schedule);
+        TextView timing = text("Runs when Android reports a change, with an hourly catch-up scan.", 13, theme.muted());
+        panel.addView(timing);
         LinearLayout intervalFields = column();
-        content.addView(intervalFields);
+        panel.addView(intervalFields);
         interval = field(intervalFields, "Check every (minutes)", minutes, InputType.TYPE_CLASS_NUMBER);
         schedule.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
@@ -351,6 +473,7 @@ public final class MainActivity extends ComponentActivity {
                     old != null && old.settings().paused(), wifi.isChecked(), minutes, mode == CHANGE, mirror.isChecked(),
                     exclusions.getText().toString());
             BackupStore.Job job = store.save(editing, settings);
+            if (old != null) BackupAlerts.clear(this, old.id(), BackupAlerts.Kind.values());
             if (old != null && !old.settings().source().equals(source)) releaseUnused(old.settings().source());
             pickedGrant = "";
             safelySchedule(() -> BackupService.configure(this, job));
@@ -386,6 +509,7 @@ public final class MainActivity extends ComponentActivity {
                     BackupStore.Job previous = store.job(id);
                     store.remove(id);
                     BackupService.cancel(this, id);
+                    BackupAlerts.clear(this, id, BackupAlerts.Kind.values());
                     if (previous != null) releaseUnused(previous.settings().source());
                     closeEditor();
                 }).show();
@@ -487,6 +611,111 @@ public final class MainActivity extends ComponentActivity {
                 .show();
     }
 
+    private void showSettings() {
+        String currentTheme = AppTheme.choice(this).label;
+        new AlertDialog.Builder(this).setTitle("Settings")
+                .setItems(new String[]{"Appearance · " + currentTheme, "Background backups", "Notifications"}, (dialog, selection) -> {
+                    if (selection == 0) showThemePicker();
+                    else if (selection == 1) showBackgroundSettings();
+                    else showNotificationSettings();
+                }).setNegativeButton("Done", null).show();
+    }
+
+    private void showNotificationSettings() {
+        BackupAlerts.createChannels(this);
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout options = column();
+        options.setPadding(dp(20), dp(8), dp(20), dp(8));
+        scroll.addView(options);
+        notificationStatus = text("", 14, theme.muted());
+        options.addView(notificationStatus);
+        for (BackupAlerts.Kind kind : BackupAlerts.Kind.values()) {
+            CheckBox option = check(options, kind.label, BackupAlerts.enabled(this, kind));
+            option.setOnCheckedChangeListener((button, checked) -> BackupAlerts.setEnabled(this, kind, checked));
+            TextView description = text(kind.description, 13, theme.muted());
+            description.setPadding(dp(32), 0, 0, dp(10));
+            options.addView(description);
+        }
+        notificationAccess = button("", this::openNotificationAccess);
+        options.addView(notificationAccess);
+        notificationDialog = new AlertDialog.Builder(this).setTitle("Notifications")
+                .setView(scroll).setPositiveButton("Done", null).show();
+        updateNotificationStatus();
+    }
+
+    private void updateNotificationStatus() {
+        if (notificationDialog == null || !notificationDialog.isShowing()) return;
+        boolean allowed = BackupAlerts.allowedByAndroid(this);
+        notificationStatus.setText(getString(allowed ? R.string.notifications_allowed : R.string.notifications_blocked));
+        notificationAccess.setText(getString(shouldRequestNotifications()
+                ? R.string.notifications_allow : R.string.notifications_settings));
+    }
+
+    private boolean shouldRequestNotifications() {
+        return Build.VERSION.SDK_INT >= 33 && !BackupAlerts.permissionGranted(this)
+                && (!BackupAlerts.permissionRequested(this)
+                || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS));
+    }
+
+    private void openNotificationAccess() {
+        if (Build.VERSION.SDK_INT >= 33 && shouldRequestNotifications()) {
+            BackupAlerts.rememberPermissionRequest(this);
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS);
+            return;
+        }
+        Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException error) {
+            openAndroidSettings();
+        }
+    }
+
+    private void showThemePicker() {
+        AppTheme.Choice current = AppTheme.choice(this);
+        new AlertDialog.Builder(this).setTitle("Appearance")
+                .setSingleChoiceItems(AppTheme.Choice.labels(), current.ordinal(), (dialog, selection) -> {
+                    AppTheme.Choice choice = AppTheme.Choice.values()[selection];
+                    dialog.dismiss();
+                    if (choice != current) {
+                        AppTheme.setChoice(this, choice);
+                        recreate();
+                    }
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    private boolean backgroundRestricted() {
+        return Build.VERSION.SDK_INT >= 28 && getSystemService(ActivityManager.class).isBackgroundRestricted();
+    }
+
+    private void updateBackgroundStatus() {
+        if (editing >= 0 || backgroundStatus == null) return;
+        boolean restricted = backgroundRestricted();
+        backgroundStatus.setText(getString(restricted ? R.string.background_restricted : R.string.background_allowed));
+    }
+
+    private void showBackgroundSettings() {
+        String status = backgroundRestricted()
+                ? "Android is restricting background work for Backup Dancer. Open app settings and check battery usage."
+                : "Scheduled and file-change backups can run when you leave the app. Android decides when to start them.";
+        new AlertDialog.Builder(this).setTitle("Background backups")
+                .setMessage(status + "\n\nPaused and manual-only jobs don’t run automatically. "
+                        + "If you force-stop the app, reopen it to resume automatic scheduling.")
+                .setNeutralButton("Android app settings", (dialog, which) -> openAndroidSettings())
+                .setPositiveButton("Done", null).show();
+    }
+
+    private void openAndroidSettings() {
+        Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", getPackageName(), null));
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException error) {
+            toast("Open Android Settings → Apps → Backup Dancer.");
+        }
+    }
+
     private boolean safelySchedule(Runnable action) {
         try {
             action.run();
@@ -503,6 +732,42 @@ public final class MainActivity extends ComponentActivity {
         return view;
     }
 
+    private LinearLayout panel() {
+        LinearLayout panel = column();
+        panel.setBackground(shape(theme.surface(), theme.line(), 16));
+        panel.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams placement = new LinearLayout.LayoutParams(-1, -2);
+        placement.topMargin = dp(12);
+        content.addView(panel, placement);
+        return panel;
+    }
+
+    private GradientDrawable shape(int fill, int line, int radius) {
+        GradientDrawable shape = new GradientDrawable();
+        shape.setColor(fill);
+        shape.setCornerRadius(dp(radius));
+        if (fill != line) shape.setStroke(dp(1), line);
+        return shape;
+    }
+
+    private RippleDrawable ripple(int fill, int line, int radius) {
+        return new RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(theme.text(), 35)),
+                shape(fill, line, radius), null);
+    }
+
+    private TextView heading(String value, int size) {
+        TextView view = text(value, size, theme.text());
+        view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return view;
+    }
+
+    private TextView caption(String value) {
+        TextView view = text(value, 11, theme.accent());
+        view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        view.setLetterSpacing(0.13f);
+        return view;
+    }
+
     private TextView text(String value, int size, int color) {
         TextView view = new TextView(this);
         view.setText(value);
@@ -512,23 +777,44 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private Button button(String value, Runnable action) {
+        return button(value, action, false);
+    }
+
+    private Button primaryButton(String value, Runnable action) {
+        return button(value, action, true);
+    }
+
+    private Button button(String value, Runnable action, boolean primary) {
         Button button = new Button(this);
         button.setText(value);
         button.setAllCaps(false);
+        button.setTextSize(14);
+        button.setMinimumWidth(0);
+        button.setMinWidth(0);
+        button.setMinimumHeight(dp(48));
+        button.setMinHeight(dp(48));
+        button.setPadding(dp(9), dp(4), dp(9), dp(4));
+        button.setStateListAnimator(null);
+        int[] disabled = {-android.R.attr.state_enabled};
+        StateListDrawable backgrounds = new StateListDrawable();
+        backgrounds.addState(disabled, shape(theme.inset(), theme.inset(), 11));
+        int fill = primary ? theme.accent() : theme.inset();
+        backgrounds.addState(new int[0], ripple(fill, primary ? fill : theme.line(), 11));
+        button.setBackground(backgrounds);
+        button.setTextColor(new ColorStateList(new int[][]{disabled, new int[0]},
+                new int[]{theme.muted(), primary ? theme.accentText() : theme.text()}));
         button.setOnClickListener(view -> action.run());
         return button;
     }
 
     private void addAction(LinearLayout row, View action) {
-        row.addView(action, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-    }
-
-    private EditText field(String label, String value, int input) {
-        return field(content, label, value, input);
+        LinearLayout.LayoutParams placement = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        if (row.getChildCount() > 0) placement.setMarginStart(dp(6));
+        row.addView(action, placement);
     }
 
     private EditText field(LinearLayout parent, String label, String value, int input) {
-        TextView title = text(label, 14, SUBTEXT);
+        TextView title = text(label, 14, theme.muted());
         title.setPadding(0, dp(10), 0, 0);
         parent.addView(title);
         EditText field = new EditText(this);
@@ -540,11 +826,11 @@ public final class MainActivity extends ComponentActivity {
         return field;
     }
 
-    private CheckBox check(String label, boolean checked) {
+    private CheckBox check(LinearLayout panel, String label, boolean checked) {
         CheckBox view = new CheckBox(this);
         view.setText(label);
         view.setChecked(checked);
-        content.addView(view);
+        panel.addView(view);
         return view;
     }
 

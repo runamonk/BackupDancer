@@ -1,10 +1,14 @@
 package com.backupdancer.android;
 
+import android.Manifest;
+import android.app.NotificationManager;
 import android.app.job.JobInfo;
 import android.app.job.JobScheduler;
 import android.content.Context;
 import android.content.pm.ApplicationInfo;
 import android.net.NetworkCapabilities;
+import android.os.Build;
+import android.os.SystemClock;
 
 import androidx.test.platform.app.InstrumentationRegistry;
 
@@ -137,6 +141,70 @@ public final class BackupTest {
         }
     }
 
+    @Test public void progressCountsOnlyFilesThatNeedUploading() throws Exception {
+        BackupStore.Job job = add("Progress", false, 0, false);
+        FakeDrive drive = new FakeDrive();
+        Tree tree = new Tree("unchanged.jpg");
+        cameraRun(drive, tree, job);
+        tree.add("new-one.jpg");
+        tree.add("new-two.jpg");
+
+        List<BackupRun.Progress> updates = new ArrayList<>();
+        BackupRun.Outcome outcome = new BackupRun(context, store.job(job.id()), drive, tree, updates::add).run();
+        assertEquals(2, outcome.uploaded());
+        assertEquals(new BackupRun.Progress(0, 2, 0, 2), updates.get(0));
+        assertEquals(new BackupRun.Progress(2, 2, 2, 2), updates.get(updates.size() - 1));
+        assertEquals(1, drive.count("unchanged.jpg"));
+    }
+
+    @Test public void attentionNotificationsRespectSettingsAndDoNotRepeatAfterDismissal() throws Exception {
+        if (Build.VERSION.SDK_INT >= 33 && !BackupAlerts.permissionGranted(context)) {
+            InstrumentationRegistry.getInstrumentation().getUiAutomation()
+                    .grantRuntimePermission(context.getPackageName(), Manifest.permission.POST_NOTIFICATIONS);
+        }
+        BackupStore.Job job = add("Alerts", false, 0, false);
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        BackupAlerts.Kind kind = BackupAlerts.Kind.ATTENTION;
+        boolean initial = BackupAlerts.enabled(context, kind);
+        try {
+            BackupAlerts.setEnabled(context, kind, false);
+            BackupAlerts.post(context, job, kind, "Reconnect Drive.");
+            assertFalse(hasAlert(manager, job, kind));
+
+            BackupAlerts.setEnabled(context, kind, true);
+            BackupAlerts.post(context, job, kind, "Reconnect Drive.");
+            assertTrue(waitForAlert(manager, job, kind, true, 3000));
+            manager.cancel(kind.channel, job.id());
+            assertTrue(waitForAlert(manager, job, kind, false, 3000));
+            BackupAlerts.post(context, job, kind, "Reconnect Drive.");
+            assertFalse(waitForAlert(manager, job, kind, true, 600));
+
+            BackupAlerts.clear(context, job.id(), kind);
+            BackupAlerts.post(context, job, kind, "Reconnect Drive.");
+            assertTrue(waitForAlert(manager, job, kind, true, 3000));
+        } finally {
+            BackupAlerts.clear(context, job.id(), kind);
+            BackupAlerts.setEnabled(context, kind, initial);
+        }
+    }
+
+    private boolean waitForAlert(NotificationManager manager, BackupStore.Job job, BackupAlerts.Kind kind,
+                                 boolean expected, long timeout) {
+        long deadline = SystemClock.elapsedRealtime() + timeout;
+        do {
+            if (hasAlert(manager, job, kind) == expected) return true;
+            SystemClock.sleep(25);
+        } while (SystemClock.elapsedRealtime() < deadline);
+        return false;
+    }
+
+    private boolean hasAlert(NotificationManager manager, BackupStore.Job job, BackupAlerts.Kind kind) {
+        for (var alert : manager.getActiveNotifications()) {
+            if (alert.getId() == job.id() && kind.channel.equals(alert.getTag())) return true;
+        }
+        return false;
+    }
+
     @Test public void changeModeWatchesTheFolderProviderAndMediaStoreUntilPaused() {
         BackupStore.Job job = store.save(0, new BackupStore.Settings("Changes",
                 "content://com.android.externalstorage.documents/tree/primary%3ADCIM%2FCamera",
@@ -208,6 +276,10 @@ public final class BackupTest {
 
         Tree(String file) {
             super(null, null, "", () -> {});
+            add(file);
+        }
+
+        void add(String file) {
             entries.put(file, new Entry(null, file, "", file, "application/octet-stream", 1, 10, false));
         }
 

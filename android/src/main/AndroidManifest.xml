@@ -2,8 +2,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-    <application android:label="Backup Dancer" android:theme="@android:style/Theme.Material.Light.NoActionBar"
-        android:icon="@drawable/ic_backup" android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction"
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <application android:label="Backup Dancer" android:theme="@style/BackupDancerLight"
+        android:icon="@mipmap/ic_launcher" android:allowBackup="false" android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction"
         android:usesCleartextTraffic="false"
         android:supportsRtl="true">
         <activity android:name=".MainActivity" android:exported="true">
