@@ -63,7 +63,7 @@ public final class MainActivity extends ComponentActivity {
     private static final int INTERVAL = 1;
     private static final int MANUAL = 2;
 
-    private record JobViews(TextView status, Button deletes, ProgressBar progress, TextView transferred, TextView estimates) {}
+    private record JobViews(TextView status, Button deletes, ProgressBar progress, TextView transferred) {}
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Map<Integer, JobViews> rows = new HashMap<>();
@@ -325,10 +325,14 @@ public final class MainActivity extends ComponentActivity {
         progressSize.topMargin = dp(8);
         card.addView(progress, progressSize);
         TextView transferred = text("", 12, theme.muted());
-        transferred.setPadding(0, dp(3), 0, 0);
+        transferred.setPadding(0, dp(5), 0, 0);
+        transferred.addOnLayoutChangeListener((v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            int width = right - left;
+            if (width != oldRight - oldLeft) {
+                v.post(this::updateStatuses);
+            }
+        });
         card.addView(transferred);
-        TextView estimates = text("", 12, theme.muted());
-        card.addView(estimates);
 
         LinearLayout actionBar = new LinearLayout(this);
         actionBar.setPadding(0, dp(6), 0, 0);
@@ -371,7 +375,7 @@ public final class MainActivity extends ComponentActivity {
                     if (selected != null) safelySchedule(() -> BackupService.runNow(this, selected));
                 }).show());
         card.addView(approve);
-        rows.put(job.id(), new JobViews(status, approve, progress, transferred, estimates));
+        rows.put(job.id(), new JobViews(status, approve, progress, transferred));
     }
 
     private void updateStatuses() {
@@ -408,7 +412,6 @@ public final class MainActivity extends ComponentActivity {
         views.progress.setVisibility(progress == null ? View.GONE : View.VISIBLE);
         boolean transferring = progress != null && progress.filesTotal() > 0;
         views.transferred.setVisibility(transferring ? View.VISIBLE : View.GONE);
-        updateEstimates(views.estimates, transferring ? progress : null);
         if (progress == null) return;
         boolean indeterminate = !transferring;
         if (views.progress.isIndeterminate() != indeterminate) views.progress.setIndeterminate(indeterminate);
@@ -418,25 +421,34 @@ public final class MainActivity extends ComponentActivity {
                 : (double) progress.filesDone() / progress.filesTotal();
         int value = (int) Math.min(1000, Math.round(fraction * 1000));
         if (views.progress.getProgress() != value) views.progress.setProgress(value, true);
+
+        long now = SystemClock.elapsedRealtime();
+        long rate = progress.averageBytesPerSecond(now);
+        long seconds = progress.estimatedSeconds(now);
+        String speed = rate == 0 ? "" : getString(R.string.transfer_speed, Formatter.formatShortFileSize(this, rate));
+        String time = seconds == 0 ? "" : getString(R.string.transfer_remaining, DateUtils.formatElapsedTime(seconds));
+        String estimates = speed.isEmpty() ? time : time.isEmpty() ? speed : getString(R.string.transfer_estimates, speed, time);
+        String details = formatProgressDetails(progress, estimates, views.transferred.getPaint(),
+                views.transferred.getWidth());
+        if (!details.contentEquals(views.transferred.getText())) views.transferred.setText(details);
+    }
+
+    private String formatProgressDetails(BackupRun.Progress progress, String estimates,
+                                         android.text.TextPaint paint, int availableWidth) {
         String volume = Formatter.formatShortFileSize(this, progress.bytesDone());
         if (progress.bytesTotal() >= 0) {
             volume += " / " + Formatter.formatShortFileSize(this, progress.bytesTotal());
         }
-        String details = getResources().getQuantityString(R.plurals.transfer_details, progress.filesTotal(),
+        String counts = getResources().getQuantityString(R.plurals.transfer_details, progress.filesTotal(),
                 progress.filesDone(), progress.filesTotal(), volume);
-        if (!details.contentEquals(views.transferred.getText())) views.transferred.setText(details);
+        return formatDetails(counts, estimates, paint, availableWidth);
     }
 
-    private void updateEstimates(TextView view, BackupRun.Progress progress) {
-        long now = SystemClock.elapsedRealtime();
-        long rate = progress == null ? 0 : progress.averageBytesPerSecond(now);
-        long seconds = progress == null ? 0 : progress.estimatedSeconds(now);
-        view.setVisibility(rate == 0 && seconds == 0 ? View.GONE : View.VISIBLE);
-        if (rate == 0 && seconds == 0) return;
-        String speed = rate == 0 ? "" : getString(R.string.transfer_speed, Formatter.formatShortFileSize(this, rate));
-        String time = seconds == 0 ? "" : getString(R.string.transfer_remaining, DateUtils.formatElapsedTime(seconds));
-        String estimates = speed.isEmpty() ? time : time.isEmpty() ? speed : getString(R.string.transfer_estimates, speed, time);
-        if (!estimates.contentEquals(view.getText())) view.setText(estimates);
+    static String formatDetails(String counts, String estimates, android.text.TextPaint paint, int availableWidth) {
+        if (estimates.isEmpty()) return counts;
+        String combined = counts + " " + estimates;
+        return availableWidth > 0 && paint.measureText(combined) <= (float) availableWidth
+                ? combined : counts + "\n" + estimates;
     }
 
     private void openEditor(int id, String folder, String jobName, String drive, String minutes, int scheduleMode, String rules,

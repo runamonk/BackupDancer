@@ -158,6 +158,19 @@ public final class BackupTest {
         assertEquals(1, drive.count("unchanged.jpg"));
     }
 
+    @Test public void estimatesShareLineWhenWideAndWrapTogetherWhenNarrow() {
+        android.text.TextPaint paint = new android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        paint.setTextSize(24);
+        String counts = "4/12 files · 42 MB / 243 MB";
+        String estimates = "10 MB/s avg · About 3 min left";
+        int full = (int) Math.ceil(paint.measureText(counts + " " + estimates));
+
+        assertEquals(counts + " " + estimates, MainActivity.formatDetails(counts, estimates, paint, full));
+        String narrow = MainActivity.formatDetails(counts, estimates, paint, full - 2);
+        assertEquals(counts + "\n" + estimates, narrow);
+        assertEquals(counts, MainActivity.formatDetails(counts, "", paint, 10));
+    }
+
     @Test public void transferEstimatesWaitForDataAndKeepUnknownTotalsOutOfTheEta() {
         long mb = 1024L * 1024;
         BackupRun.Progress progress = new BackupRun.Progress(1, 3, 4 * mb, 8 * mb, mb, 1_000);
