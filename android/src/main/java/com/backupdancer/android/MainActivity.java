@@ -17,11 +17,14 @@ import android.text.InputType;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -30,9 +33,7 @@ import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.IntentSenderRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
-
-import com.google.android.gms.auth.api.identity.AuthorizationResult;
-import com.google.android.gms.auth.api.identity.Identity;
+import androidx.lifecycle.ViewModelProvider;
 
 import java.text.DateFormat;
 import java.util.Date;
@@ -43,6 +44,9 @@ public final class MainActivity extends ComponentActivity {
     private static final int BRAND = Color.rgb(37, 48, 92);
     private static final int SUBTEXT = Color.rgb(79, 87, 106);
     private static final int READ = Intent.FLAG_GRANT_READ_URI_PERMISSION;
+    private static final int CHANGE = 0;
+    private static final int INTERVAL = 1;
+    private static final int MANUAL = 2;
 
     private record JobViews(TextView status, Button deletes) {}
 
@@ -60,9 +64,12 @@ public final class MainActivity extends ComponentActivity {
     private int editing = -1;
     private String source = "";
     private String pickedGrant = "";
-    private boolean authorizing;
+    private DriveConnection drive;
+    private Button driveButton;
+    private TextView driveStatus;
     private EditText name;
     private EditText destination;
+    private Spinner schedule;
     private EditText interval;
     private EditText exclusions;
     private CheckBox wifi;
@@ -75,22 +82,39 @@ public final class MainActivity extends ComponentActivity {
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),
                     result -> pickedFolder(result.getResultCode(), result.getData()));
     private final ActivityResultLauncher<IntentSenderRequest> driveConsent =
-            registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(),
-                    result -> consentResult(result.getResultCode(), result.getData()));
+            registerForActivityResult(new ActivityResultContracts.StartIntentSenderForResult(), result -> {
+                Intent data = result.getData();
+                if (data != null && data.hasExtra(ActivityResultContracts.StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION)) {
+                    drive.authorizationFailed(new IllegalStateException("Android could not open the consent screen."));
+                } else {
+                    drive.consentResult(result.getResultCode(), data);
+                }
+            });
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getOnBackPressedDispatcher().addCallback(this, editingBack);
         store = BackupStore.get(this);
+        drive = new ViewModelProvider(this).get(DriveConnection.class);
         for (BackupStore.Job job : store.jobs()) safelySchedule(() -> BackupService.restoreSchedule(this, job));
         if (state != null && state.containsKey("editing")) {
             pickedGrant = state.getString("pickedGrant", "");
             openEditor(state.getInt("editing"), state.getString("source", ""), state.getString("name", ""),
                     state.getString("destination", ""), state.getString("interval", "60"),
-                    state.getString("exclusions", ""), state.getBoolean("wifi"), state.getBoolean("mirror"));
+                    state.getInt("schedule", INTERVAL), state.getString("exclusions", ""),
+                    state.getBoolean("wifi"), state.getBoolean("mirror"));
         } else {
             showJobs();
         }
+        drive.status().observe(this, status -> {
+            if (status.consent() != null) {
+                drive.consentLaunched();
+                driveConsent.launch(new IntentSenderRequest.Builder(status.consent()).build());
+            } else {
+                updateDriveConnection(status);
+                updateStatuses();
+            }
+        });
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
@@ -102,6 +126,7 @@ public final class MainActivity extends ComponentActivity {
         state.putString("name", name.getText().toString());
         state.putString("destination", destination.getText().toString());
         state.putString("interval", interval.getText().toString());
+        state.putInt("schedule", schedule.getSelectedItemPosition());
         state.putString("exclusions", exclusions.getText().toString());
         state.putBoolean("wifi", wifi.isChecked());
         state.putBoolean("mirror", mirror.isChecked());
@@ -147,13 +172,13 @@ public final class MainActivity extends ComponentActivity {
         editing = -1;
         editingBack.setEnabled(false);
         page("Backup Dancer", "One-way backups from your phone to Google Drive.");
-        String account = DriveAccount.preferences(this).getString("email", "");
-        Button connect = button(authorizing ? "Connecting…"
-                : account.isEmpty() ? "Connect Google Drive" : "Reconnect Google Drive", this::connect);
-        connect.setEnabled(!authorizing);
-        content.addView(connect);
-        if (!account.isEmpty()) content.addView(text(account, 14, SUBTEXT));
-        content.addView(button("Add backup", () -> openEditor(0, "", "", "", "60", "", true, false)));
+        driveButton = button("", this::showDriveConnection);
+        content.addView(driveButton);
+        driveStatus = text("", 14, SUBTEXT);
+        driveStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        content.addView(driveStatus);
+        updateDriveConnection(drive.status().getValue());
+        content.addView(button("Add backup", () -> openEditor(0, "", "", "", "60", CHANGE, "", true, false)));
         var jobs = store.jobs();
         if (jobs.isEmpty()) content.addView(text("No backups yet. Pick a folder to get started.", 16, SUBTEXT));
         for (BackupStore.Job job : jobs) addJob(job);
@@ -176,8 +201,9 @@ public final class MainActivity extends ComponentActivity {
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         card.addView(title);
         card.addView(text(label(settings.source()) + " → " + settings.destination(), 15, SUBTEXT));
-        String schedule = settings.minutes() == 0 ? "Manual only" : "Every " + settings.minutes() + " min";
-        card.addView(text(schedule + "  ·  " + (settings.wifi() ? "Wi-Fi only" : "Wi-Fi or cellular"), 13, SUBTEXT));
+        String scheduleSummary = settings.onChange() ? "When files change"
+                : settings.manualOnly() ? "Manual only" : "Every " + settings.minutes() + " min";
+        card.addView(text(scheduleSummary + "  ·  " + (settings.wifi() ? "Wi-Fi only" : "Wi-Fi or cellular"), 13, SUBTEXT));
         TextView status = text("", 14, BRAND);
         status.setPadding(0, dp(6), 0, 0);
         card.addView(status);
@@ -195,14 +221,15 @@ public final class MainActivity extends ComponentActivity {
             BackupStore.Job updated = store.pause(job.id(), !settings.paused());
             if (updated != null) safelySchedule(() -> {
                 BackupService.configure(this, updated);
-                if (!updated.settings().paused() && updated.settings().minutes() == 0) {
+                if (!updated.settings().paused() && updated.settings().manualOnly()) {
                     BackupService.runNow(this, updated);
                 }
             });
             showJobs();
         }));
         addAction(actionBar, button("Edit", () -> openEditor(job.id(), settings.source(), settings.name(),
-                settings.destination(), Integer.toString(settings.minutes()), settings.exclusions(),
+                settings.destination(), Integer.toString(settings.manualOnly() ? 60 : settings.minutes()),
+                settings.onChange() ? CHANGE : settings.manualOnly() ? MANUAL : INTERVAL, settings.exclusions(),
                 settings.wifi(), settings.mirror())));
 
         Button approve = button("Review deletions", () -> new AlertDialog.Builder(this)
@@ -228,13 +255,14 @@ public final class MainActivity extends ComponentActivity {
             JobViews views = rows.get(job.id());
             if (views == null) continue;
             var settings = job.settings();
-            boolean scheduled = settings.minutes() > 0 || job.status().equals("Queued");
+            boolean scheduled = !settings.manualOnly() || job.status().equals("Queued");
             String message;
             if (settings.paused()) message = "Paused";
             else if (!linked) message = "Connect Google Drive to back up";
             else if (settings.wifi() && !onWifi && scheduled) message = "Waiting for Wi-Fi";
             else if (!connected && scheduled) message = "Waiting for a connection";
-            else if (job.status().isEmpty()) message = settings.minutes() == 0 ? "Ready for Sync now" : "Scheduled";
+            else if (job.status().isEmpty()) message = settings.onChange() ? "Watching for changes"
+                    : settings.manualOnly() ? "Ready for Sync now" : "Scheduled";
             else message = job.status();
             if (job.success() != 0) {
                 message += "\nLast successful sync: " + DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT)
@@ -245,7 +273,7 @@ public final class MainActivity extends ComponentActivity {
         }
     }
 
-    private void openEditor(int id, String folder, String jobName, String drive, String minutes, String rules,
+    private void openEditor(int id, String folder, String jobName, String drive, String minutes, int scheduleMode, String rules,
                             boolean wifiOnly, boolean mirrorDeletes) {
         editing = id;
         editingBack.setEnabled(true);
@@ -256,7 +284,7 @@ public final class MainActivity extends ComponentActivity {
                 : getString(R.string.source_label, label(folder)), this::pick);
         content.addView(sourceButton);
         destination = field("Destination in My Drive", drive, InputType.TYPE_CLASS_TEXT);
-        interval = field("Schedule (minutes, 0 for manual)", minutes, InputType.TYPE_CLASS_NUMBER);
+        schedulePicker(scheduleMode, minutes);
         wifi = check("Wi-Fi only", wifiOnly);
         mirror = check("Mirror local deletions to Drive trash", mirrorDeletes);
         content.addView(text("Leave mirroring off to keep Drive copies when you clear space on your phone.", 13, SUBTEXT));
@@ -267,6 +295,35 @@ public final class MainActivity extends ComponentActivity {
         content.addView(button("Save backup", this::save));
         content.addView(button("Cancel", this::closeEditor));
         if (id != 0) content.addView(button("Remove backup", this::confirmRemove));
+    }
+
+    private void schedulePicker(int selected, String minutes) {
+        TextView title = text("Run backup", 14, SUBTEXT);
+        title.setPadding(0, dp(10), 0, 0);
+        content.addView(title);
+        schedule = new Spinner(this);
+        schedule.setId(View.generateViewId());
+        title.setLabelFor(schedule.getId());
+        ArrayAdapter<String> choices = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item,
+                new String[]{"When files change", "On a schedule", "Manual only"});
+        choices.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        schedule.setAdapter(choices);
+        schedule.setSelection(selected);
+        schedule.setMinimumHeight(dp(48));
+        content.addView(schedule);
+        TextView timing = text("Runs when Android reports a change, with an hourly catch-up scan.", 13, SUBTEXT);
+        content.addView(timing);
+        LinearLayout intervalFields = column();
+        content.addView(intervalFields);
+        interval = field(intervalFields, "Check every (minutes)", minutes, InputType.TYPE_CLASS_NUMBER);
+        schedule.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                intervalFields.setVisibility(position == INTERVAL ? View.VISIBLE : View.GONE);
+                timing.setVisibility(position == CHANGE ? View.VISIBLE : View.GONE);
+            }
+
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
     }
 
     private void pick() {
@@ -283,14 +340,15 @@ public final class MainActivity extends ComponentActivity {
         String backupName = name.getText().toString().trim();
         if (backupName.isEmpty()) backupName = label(source);
         try {
-            int minutes = Integer.parseInt(interval.getText().toString().trim());
-            if (minutes != 0 && (minutes < 15 || minutes > 10080)) {
-                throw new IllegalArgumentException("Enter 0 for manual, or an interval from 15 to 10080 minutes.");
+            int mode = schedule.getSelectedItemPosition();
+            int minutes = mode == INTERVAL ? Integer.parseInt(interval.getText().toString().trim()) : mode == CHANGE ? 60 : 0;
+            if (mode == INTERVAL && (minutes < 15 || minutes > 10080)) {
+                throw new IllegalArgumentException("Enter an interval from 15 to 10080 minutes.");
             }
             String path = normalizeDestination(destination.getText().toString());
             BackupStore.Job old = store.job(editing);
             BackupStore.Settings settings = new BackupStore.Settings(backupName, source, path,
-                    old != null && old.settings().paused(), wifi.isChecked(), minutes, mirror.isChecked(),
+                    old != null && old.settings().paused(), wifi.isChecked(), minutes, mode == CHANGE, mirror.isChecked(),
                     exclusions.getText().toString());
             BackupStore.Job job = store.save(editing, settings);
             if (old != null && !old.settings().source().equals(source)) releaseUnused(old.settings().source());
@@ -298,7 +356,7 @@ public final class MainActivity extends ComponentActivity {
             safelySchedule(() -> BackupService.configure(this, job));
             showJobs();
         } catch (NumberFormatException error) {
-            interval.setError("Enter a number of minutes or 0 for manual.");
+            interval.setError("Enter a number of minutes.");
         } catch (IllegalArgumentException error) {
             toast(error.getMessage());
         }
@@ -366,19 +424,6 @@ public final class MainActivity extends ComponentActivity {
         }
     }
 
-    private void consentResult(int result, Intent data) {
-        if (result == RESULT_OK && data != null) {
-            try {
-                connected(Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data));
-            } catch (Exception error) {
-                connectionFailed(error);
-            }
-        } else {
-            authorizing = false;
-            if (editing < 0) showJobs();
-        }
-    }
-
     private void pickedFolder(int result, Intent data) {
         if (result == RESULT_OK && data != null && editing >= 0) {
             Uri folder = data.getData();
@@ -399,64 +444,54 @@ public final class MainActivity extends ComponentActivity {
         }
     }
 
-    private void connect() {
-        if (authorizing) return;
-        authorizing = true;
-        showJobs();
-        Identity.getAuthorizationClient(this).authorize(DriveAccount.request()).addOnSuccessListener(this, result -> {
-            if (result.hasResolution() && result.getPendingIntent() != null) {
-                driveConsent.launch(new IntentSenderRequest.Builder(result.getPendingIntent()).build());
-            } else {
-                connected(result);
-            }
-        }).addOnFailureListener(this, this::connectionFailed);
+    private void updateDriveConnection(DriveConnection.Status status) {
+        if (editing >= 0) return;
+        var preferences = DriveAccount.preferences(this);
+        boolean linked = !preferences.getString("account", "").isEmpty();
+        String email = preferences.getString("email", "");
+        boolean retry = status.phase() == DriveConnection.Phase.FAILED
+                || status.phase() == DriveConnection.Phase.INCOMPLETE;
+        String label = switch (status.phase()) {
+            case SIGN_IN, CONSENT -> "Waiting for Google sign-in…";
+            case VERIFYING -> "Verifying Drive access…";
+            case FAILED, INCOMPLETE -> "Try again";
+            default -> linked ? "Google Drive connected" : "Connect Google Drive";
+        };
+        driveButton.setText(label);
+        driveButton.setEnabled(!status.busy());
+
+        String message = status.message();
+        if (linked && !status.busy()) {
+            String account = retry
+                    ? email.isEmpty() ? "A previously verified account is still saved." : "Previously verified: " + email
+                    : email.isEmpty() ? "Drive access verified." : "Drive access verified for " + email;
+            message = message.isEmpty() ? account : message + "\n" + account;
+        }
+        driveStatus.setText(message);
+        driveStatus.setVisibility(message.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
-    private void connected(AuthorizationResult result) {
-        if (result.getAccessToken() == null) {
-            connectionFailed(new IllegalStateException("Google did not grant Drive access."));
+    private void showDriveConnection() {
+        var status = drive.status().getValue();
+        var preferences = DriveAccount.preferences(this);
+        boolean linked = !preferences.getString("account", "").isEmpty();
+        if (!linked || status.phase() == DriveConnection.Phase.FAILED
+                || status.phase() == DriveConnection.Phase.INCOMPLETE) {
+            drive.connect();
             return;
         }
-        new Thread(() -> {
-            try {
-                DriveClient client = new DriveClient(getSystemService(ConnectivityManager.class), false,
-                        result.getAccessToken(), () -> {});
-                var details = client.account();
-                var preferences = DriveAccount.preferences(this);
-                String account = details.getString("permissionId");
-                String previous = preferences.getString("account", "");
-                if (!previous.isEmpty() && !previous.equals(account) && !store.jobs().isEmpty()) {
-                    throw new IllegalStateException("Choose the original Google account for these jobs.");
-                }
-                if (!preferences.edit().putString("account", account)
-                        .putString("email", details.optString("emailAddress", "Google Drive connected")).commit()) {
-                    throw new IllegalStateException("Could not save the Google Drive connection.");
-                }
-                runOnUiThread(() -> {
-                    authorizing = false;
-                    for (BackupStore.Job job : store.jobs()) safelySchedule(() -> BackupService.configure(this, job));
-                    if (editing < 0) showJobs();
-                });
-            } catch (Exception error) {
-                runOnUiThread(() -> connectionFailed(error));
-            }
-        }, "drive-account").start();
-    }
-
-    private void connectionFailed(Exception error) {
-        authorizing = false;
-        if (isFinishing() || isDestroyed()) return;
-        if (editing < 0) showJobs();
-        new AlertDialog.Builder(this).setTitle("Could not connect Google Drive")
-                .setMessage(error.getMessage() + "\n\nIf Google reports a developer error, check the Android OAuth client and signing certificate.")
-                .setPositiveButton("OK", null).show();
+        new AlertDialog.Builder(this).setTitle("Google Drive connected")
+                .setMessage(driveStatus.getText())
+                .setNegativeButton("OK", null)
+                .setPositiveButton("Reconnect", (dialog, which) -> drive.connect())
+                .show();
     }
 
     private boolean safelySchedule(Runnable action) {
         try {
             action.run();
             return true;
-        } catch (IllegalStateException | IllegalArgumentException error) {
+        } catch (IllegalStateException | IllegalArgumentException | SecurityException error) {
             toast(error.getMessage());
             return false;
         }
@@ -489,15 +524,19 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private EditText field(String label, String value, int input) {
+        return field(content, label, value, input);
+    }
+
+    private EditText field(LinearLayout parent, String label, String value, int input) {
         TextView title = text(label, 14, SUBTEXT);
         title.setPadding(0, dp(10), 0, 0);
-        content.addView(title);
+        parent.addView(title);
         EditText field = new EditText(this);
         field.setInputType(input);
         field.setText(value);
         title.setLabelFor(field.getId() == View.NO_ID ? View.generateViewId() : field.getId());
         field.setId(title.getLabelFor());
-        content.addView(field);
+        parent.addView(field);
         return field;
     }
 

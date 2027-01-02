@@ -137,6 +137,30 @@ public final class BackupTest {
         }
     }
 
+    @Test public void changeModeWatchesTheFolderProviderAndMediaStoreUntilPaused() {
+        BackupStore.Job job = store.save(0, new BackupStore.Settings("Changes",
+                "content://com.android.externalstorage.documents/tree/primary%3ADCIM%2FCamera",
+                testPath + "/Changes", false, true, 60, true, false, ""));
+        jobs.add(job.id());
+        JobScheduler scheduler = context.getSystemService(JobScheduler.class);
+        BackupService.configure(context, job);
+        int changeJobId = Integer.MAX_VALUE - job.id();
+        JobInfo watch = scheduler.getPendingJob(changeJobId);
+        assertNotNull(watch);
+        assertFalse(watch.isPeriodic());
+        assertEquals(2, watch.getTriggerContentUris().length);
+        assertEquals("media", watch.getTriggerContentUris()[0].getUri().getAuthority());
+        assertEquals("com.android.externalstorage.documents", watch.getTriggerContentUris()[1].getUri().getAuthority());
+        assertEquals(3_600_000, scheduler.getPendingJob(job.id() * 2).getIntervalMillis());
+
+        scheduler.cancel(changeJobId);
+        BackupService.restoreSchedule(context, job);
+        assertNotNull(scheduler.getPendingJob(changeJobId));
+        BackupService.configure(context, store.pause(job.id(), true));
+        assertNull(scheduler.getPendingJob(changeJobId));
+        assertNull(scheduler.getPendingJob(job.id() * 2));
+    }
+
     @Test public void resumedUploadStartsAtTheByteDriveConfirmed() throws Exception {
         int chunk = 1024 * 1024;
         String sessionUrl = "https://www.googleapis.com/upload/drive/v3/files?upload_id=test";
@@ -176,7 +200,7 @@ public final class BackupTest {
     }
 
     private BackupStore.Settings settings(String name, boolean paused, boolean wifi, int minutes, boolean mirror) {
-        return new BackupStore.Settings(name, "test-uri", testPath + "/" + name, paused, wifi, minutes, mirror, "");
+        return new BackupStore.Settings(name, "test-uri", testPath + "/" + name, paused, wifi, minutes, false, mirror, "");
     }
 
     private static final class Tree extends DocumentTree {

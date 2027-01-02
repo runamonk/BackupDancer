@@ -24,13 +24,13 @@ In **Google Auth Platform → Clients**, create an **Android** OAuth client for 
     build\outputs\apk\debug\BackupDancerAndroid-debug.apk
 ```
 
-Use the certificate digest, not the public-key digest or the APK hash. The Android authorization flow uses the package and certificate; the app doesn't need a downloaded client JSON or a rebuild after registration. After installing, tap **Connect Google Drive**, then **Add backup**.
+Use the certificate digest, not the public-key digest or the APK hash. The Android authorization flow uses the package and certificate; the app doesn't need a downloaded client JSON or a rebuild after registration. After installing, tap **Connect Google Drive**. Wait for **Google Drive connected** and the verified account before testing an upload.
 
 ## What to test
 
 - Add two jobs using different folders. **Pause**, **Resume**, and **Edit** apply to the selected job. Editing the destination moves the existing Drive folder on the next run. Removing the job leaves its Drive folder in place.
-- Each job has its own interval or manual-only mode (`0`), Wi-Fi setting, and exclusions. Android can defer a scheduled run. Wi-Fi-only jobs require a direct Wi-Fi connection and won't use cellular or a VPN as a fallback.
+- Each job has its own schedule, Wi-Fi setting, and exclusions. **When files change** reacts to MediaStore and folder-provider notifications, with an hourly scan to catch unreported changes. **On a schedule** uses the interval you choose; **Manual only** waits for **Sync now**. Android can defer background work. Wi-Fi-only jobs require a direct Wi-Fi connection and won't use cellular or a VPN as a fallback.
 - Stop an upload, reconnect, then sync again. The worker keeps the Drive file ID and, when the local file's metadata is available, resumes from the upload position confirmed by Drive.
 - Drive files remain by default when local files are removed. **Mirror local deletions** sends tracked files to Drive trash; a scan with no included files or more than 100 pending deletions requires approval.
 
-This first build is Google Drive only. It scans on a schedule rather than watching for changes in real time. Existing Drive folders are usable as parent folders only when visible to the app under `drive.file`. Local renames are treated as new paths, and mirror mode doesn't remove empty destination directories.
+This build is Google Drive only. Existing Drive folders are usable as parent folders only when visible to the app under `drive.file`. Local renames are treated as new paths, and mirror mode doesn't remove empty destination directories.

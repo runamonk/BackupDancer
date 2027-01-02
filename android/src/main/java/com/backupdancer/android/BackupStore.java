@@ -14,7 +14,10 @@ import java.util.Map;
 
 final class BackupStore extends SQLiteOpenHelper {
     record Settings(String name, String source, String destination, boolean paused, boolean wifi,
-                    int minutes, boolean mirror, String exclusions) {}
+                    int minutes, boolean onChange, boolean mirror, String exclusions) {
+        boolean manualOnly() { return !onChange && minutes == 0; }
+        int scanIntervalMinutes() { return onChange ? 60 : minutes; }
+    }
     record Job(int id, int revision, Settings settings, String placed, String status, long success,
                String pending, String approved) {}
     record Item(String path, String remote, boolean folder, long size, long modified) {}
@@ -28,7 +31,7 @@ final class BackupStore extends SQLiteOpenHelper {
     }
 
     private BackupStore(Context context) {
-        super(context, "backups.db", null, 2);
+        super(context, "backups.db", null, 3);
         setWriteAheadLoggingEnabled(true);
     }
 
@@ -40,7 +43,8 @@ final class BackupStore extends SQLiteOpenHelper {
         db.execSQL("""
                 CREATE TABLE jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, revision INTEGER NOT NULL DEFAULT 1,
                 name TEXT NOT NULL, source TEXT NOT NULL, destination TEXT NOT NULL, paused INTEGER NOT NULL,
-                wifi INTEGER NOT NULL, minutes INTEGER NOT NULL, mirror INTEGER NOT NULL, exclusions TEXT NOT NULL,
+                wifi INTEGER NOT NULL, minutes INTEGER NOT NULL, on_change INTEGER NOT NULL DEFAULT 0,
+                mirror INTEGER NOT NULL, exclusions TEXT NOT NULL,
                 placed TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT '', success INTEGER NOT NULL DEFAULT 0,
                 pending TEXT NOT NULL DEFAULT '', approved TEXT NOT NULL DEFAULT '')
                 """);
@@ -53,11 +57,9 @@ final class BackupStore extends SQLiteOpenHelper {
     }
 
     @Override public void onUpgrade(SQLiteDatabase db, int from, int to) {
-        if (from == 1 && to == 2) {
-            createSessions(db);
-            return;
-        }
-        throw new IllegalStateException("Unsupported backup database version: " + from);
+        if (from < 1 || to != 3) throw new IllegalStateException("Unsupported backup database version: " + from);
+        if (from == 1) createSessions(db);
+        db.execSQL("ALTER TABLE jobs ADD COLUMN on_change INTEGER NOT NULL DEFAULT 0");
     }
 
     private void createSessions(SQLiteDatabase db) {
@@ -83,6 +85,7 @@ final class BackupStore extends SQLiteOpenHelper {
         values.put("paused", settings.paused);
         values.put("wifi", settings.wifi);
         values.put("minutes", settings.minutes);
+        values.put("on_change", settings.onChange);
         values.put("mirror", settings.mirror);
         values.put("exclusions", settings.exclusions);
         values.put("status", "");
@@ -142,7 +145,7 @@ final class BackupStore extends SQLiteOpenHelper {
     private Job readJob(Cursor cursor) {
         return new Job((int) number(cursor, "id"), (int) number(cursor, "revision"),
                 new Settings(text(cursor, "name"), text(cursor, "source"), text(cursor, "destination"),
-                        flag(cursor, "paused"), flag(cursor, "wifi"), (int) number(cursor, "minutes"),
+                        flag(cursor, "paused"), flag(cursor, "wifi"), (int) number(cursor, "minutes"), flag(cursor, "on_change"),
                         flag(cursor, "mirror"), text(cursor, "exclusions")),
                 text(cursor, "placed"), text(cursor, "status"), number(cursor, "success"),
                 text(cursor, "pending"), text(cursor, "approved"));
