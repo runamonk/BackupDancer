@@ -701,6 +701,7 @@ public abstract class MirrorTests : IDisposable
             await Task.Delay(300);
             Assert.Empty(_drive.Tree());
             Assert.StartsWith("Next sync", mirror.Status.Text);
+            Assert.Matches(@"\d", mirror.Status.Text);
         }
 
         // One that was missed or cut short runs on start, then waits again.

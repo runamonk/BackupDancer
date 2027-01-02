@@ -130,7 +130,7 @@ public sealed class FolderMirror : IDisposable
             _state.SetDue(_pair, wait.Value);
         }
         if (_options.ManualOnly) SetStatus(MirrorState.Idle, "Manual only · waiting for Sync now");
-        else if (wait is { } next) SetStatus(MirrorState.Idle, $"Next sync {next.ToLocalTime():ddd t}");
+        else if (wait is { } next) SetStatus(MirrorState.Idle, $"Next sync {next.ToLocalTime():ddd} {next.ToLocalTime():t}");
         else
         {
             SetStatus(MirrorState.Starting, "Starting…");

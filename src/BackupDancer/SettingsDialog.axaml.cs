@@ -227,7 +227,7 @@ public partial class SettingsDialog : Window
         FullScanEvery.IsEnabled = FullScanUnit.IsEnabled = !scheduled;
         FullScanDay.IsEnabled = FullScanAt.IsEnabled = scheduled;
         FullScanHint.Text = scheduled
-            ? $"Next: {Schedule(_original).NextScheduled(DateTime.Now):dddd d MMMM 'at' t}. If the computer is off or asleep then, it runs as soon as it's back. Starting the app or saving changes doesn't run it early."
+            ? $"Next: {Schedule(_original).NextScheduled(DateTime.Now):dddd d MMMM} at {Schedule(_original).NextScheduled(DateTime.Now):t}. If the computer is off or asleep then, it runs as soon as it's back. Starting the app or saving changes doesn't run it early."
             : "Also runs every time the app starts. It catches anything the watcher missed, or everything if it's off. At least 5 minutes.";
     }
 
