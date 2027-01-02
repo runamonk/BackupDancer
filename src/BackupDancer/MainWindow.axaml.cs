@@ -426,12 +426,14 @@ public partial class MainWindow : Window
             if (progress != null)
             {
                 row.Bar.Value = progress.Fraction;
-                var left = TimeLeft(progress.Remaining(DateTime.UtcNow), " · ");
+                var now = DateTime.UtcNow;
+                var left = TimeLeft(progress.Remaining(now), " · ");
+                var rate = progress.UploadBytesPerSecond(now) is { } bytesPerSecond ? $" · {Size(bytesPerSecond)}/s avg" : "";
                 row.Detail.Text = progress.MakingFolders
                     ? $"Creating folders: {progress.FoldersDone:N0} of {progress.FoldersTotal:N0}" +
                       (progress.FilesTotal > 0 ? $" · then {progress.FilesTotal:N0} {(progress.FilesTotal == 1 ? "file" : "files")} ({Size(progress.BytesTotal)})" : "") + left
                     : $"{progress.FilesDone:N0} of {progress.FilesTotal:N0} {(progress.FilesTotal == 1 ? "file" : "files")} · " +
-                      $"{Size(progress.BytesDone)} of {Size(progress.BytesTotal)}" + left;
+                      $"{Size(progress.BytesDone)} of {Size(progress.BytesTotal)}" + rate + left;
             }
         }
 

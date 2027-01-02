@@ -19,6 +19,8 @@ public sealed record MirrorProgress(int FilesDone, int FilesTotal, long BytesDon
 
     public bool MakingFolders => FoldersDone < FoldersTotal;
     public double Fraction => Total == 0 ? 0 : Math.Clamp((double)Done / Total, 0, 1);
+    public long BytesUploaded { get; init; }
+    public DateTime? UploadStartedUtc { get; init; }
     // Work, for adding folders together: bytes plus that megabyte per item.
     public long Done => BytesDone + (FilesDone + FoldersDone) * ItemCost;
     public long Total => BytesTotal + (FilesTotal + FoldersTotal) * ItemCost;
@@ -29,6 +31,13 @@ public sealed record MirrorProgress(int FilesDone, int FilesTotal, long BytesDon
         var elapsed = nowUtc - StartedUtc;
         if (elapsed < TimeSpan.FromSeconds(3) || Done <= 0) return null;
         return elapsed * ((double)(Total - Done) / Done);
+    }
+
+    public long? UploadBytesPerSecond(DateTime nowUtc)
+    {
+        if (BytesUploaded <= 0 || UploadStartedUtc is not { } started) return null;
+        var seconds = (nowUtc - started).TotalSeconds;
+        return seconds >= 3 ? (long)Math.Round(BytesUploaded / seconds) : null;
     }
 }
 
@@ -527,11 +536,22 @@ public sealed class FolderMirror : IDisposable
     }
 
     // Bytes of the current file so far, on top of the files already done.
-    private Action<long>? Sent(long size) => _progress == null ? null : bytes =>
+    private Action<long>? Sent(long size, long uploadSize)
     {
-        _progress = _progress with { BytesDone = _sentBefore + Math.Min(bytes, size) };
-        SetStatus(Status.State, Status.Text);
-    };
+        if (_progress == null) return null;
+        var uploadedBefore = _progress.BytesUploaded;
+        _progress = _progress with { UploadStartedUtc = _progress.UploadStartedUtc ?? DateTime.UtcNow };
+        return bytes =>
+        {
+            _progress = _progress with
+            {
+                BytesDone = _sentBefore + Math.Min(bytes, size),
+                // A retry can report the same bytes again.
+                BytesUploaded = Math.Max(_progress.BytesUploaded, uploadedBefore + Math.Clamp(bytes, 0, uploadSize))
+            };
+            SetStatus(Status.State, Status.Text);
+        };
+    }
 
     // False when the file is locked or vanished; the caller tries it again later.
     private async Task<bool> SendFileAsync(string path, SyncEntry? entry, long size, CancellationToken cancel)
@@ -560,32 +580,35 @@ public sealed class FolderMirror : IDisposable
                 stream.Position = 0;
             }
             SetStatus(MirrorState.Syncing, "Uploading " + name);
+            var uploadSize = stream.Length;
+            var reportSent = Sent(size, uploadSize);
             DriveFile sent;
             if (entry != null)
             {
                 try
                 {
-                    sent = await _drive.UpdateContentAsync(entry.DriveId, stream, name, info.LastWriteTimeUtc, Sent(size), cancel);
+                    sent = await _drive.UpdateContentAsync(entry.DriveId, stream, name, info.LastWriteTimeUtc, reportSent, cancel);
                     Log("Updated " + path);
                 }
                 catch (DriveItemMissingException)
                 {
                     stream.Position = 0;
-                    sent = await UploadNewAsync(path, stream, info, size, cancel);
+                    sent = await UploadNewAsync(path, stream, info, reportSent, cancel);
                 }
             }
-            else sent = await UploadNewAsync(path, stream, info, size, cancel);
+            else sent = await UploadNewAsync(path, stream, info, reportSent, cancel);
+            reportSent?.Invoke(uploadSize);
             _state.Put(_pair, new SyncEntry(path, sent.Id, false, info.Length, info.LastWriteTimeUtc.Ticks, sent.Md5));
             return true;
         }
     }
 
-    private async Task<DriveFile> UploadNewAsync(string path, Stream stream, FileInfo info, long size, CancellationToken cancel)
+    private async Task<DriveFile> UploadNewAsync(string path, Stream stream, FileInfo info, Action<long>? reportSent, CancellationToken cancel)
     {
         var parent = Parent(path);
         try
         {
-            var sent = await _drive.UploadAsync(stream, Path.GetFileName(path), await FolderIdAsync(parent, cancel), info.LastWriteTimeUtc, Sent(size), cancel);
+            var sent = await _drive.UploadAsync(stream, Path.GetFileName(path), await FolderIdAsync(parent, cancel), info.LastWriteTimeUtc, reportSent, cancel);
             Log("Uploaded " + path);
             return sent;
         }

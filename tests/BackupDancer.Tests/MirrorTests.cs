@@ -197,10 +197,15 @@ public abstract class MirrorTests : IDisposable
         Write(@"docs\b.txt", "same");
         Write("c.txt", "new!");
         Write("d.txt", "d");
+        MirrorProgress? progress = null;
+        _mirror.StatusChanged += m => progress = m.Status.Progress ?? progress;
         await Full();
 
         // Same size as c.txt but different content, so the checksum catches it.
         Assert.Equal(_pathIds ? 2 : 4, _drive.Uploads);
+        Assert.NotNull(progress);
+        Assert.Equal(13L, progress.BytesDone);
+        Assert.Equal(_pathIds ? 5L : 13L, progress.BytesUploaded);
         if (_pathIds)
         {
             Assert.Equal(new Dictionary<string, string> { ["my.files/a.txt"] = "same", ["my.files/docs/b.txt"] = "same", ["my.files/c.txt"] = "new!", ["my.files/d.txt"] = "d" },
@@ -531,7 +536,7 @@ public abstract class MirrorTests : IDisposable
 
         Assert.All(seen, p => { Assert.Equal(2, p.FilesTotal); Assert.Equal(12, p.BytesTotal); });
         // Halfway through a file shows up, not just whole files.
-        Assert.Contains(seen, p => p.FilesDone == 0 && p.BytesDone == 2);
+        Assert.Contains(seen, p => p.FilesDone == 0 && p.BytesDone == 2 && p.BytesUploaded == 2);
         Assert.Equal((2, 12L), (seen[^1].FilesDone, seen[^1].BytesDone));
         Assert.Equal(1, seen[^1].Fraction);
 
@@ -606,6 +611,19 @@ public abstract class MirrorTests : IDisposable
         Assert.Equal(TimeSpan.FromMinutes(2), half.Remaining(start.AddMinutes(2)));
         Assert.Equal(0.5, half.Fraction);
         Assert.Null(new MirrorProgress(0, 10, 0, 100, start).Remaining(start.AddMinutes(5)));
+    }
+
+    [Fact]
+    public void UploadRateUsesOnlySentBytesAndStartsWithTheFirstUpload()
+    {
+        var start = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var progress = new MirrorProgress(1, 2, 8_000, 16_000, start);
+        Assert.Null(progress.UploadBytesPerSecond(start.AddMinutes(1)));
+
+        var uploadStart = start.AddMinutes(1);
+        progress = progress with { BytesUploaded = 4_000, UploadStartedUtc = uploadStart };
+        Assert.Null(progress.UploadBytesPerSecond(uploadStart.AddSeconds(1)));
+        Assert.Equal(1_000L, progress.UploadBytesPerSecond(uploadStart.AddSeconds(4)));
     }
 
     [Fact]
